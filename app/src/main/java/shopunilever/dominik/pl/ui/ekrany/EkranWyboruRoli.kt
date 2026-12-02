@@ -76,7 +76,7 @@ fun EkranWyboruRoli(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Od tego zależy, o jakie uprawnienia poprosimy.",
+                    text = "Wybierz profil, z którego chcesz korzystać.",
                     color = TekstDrugi,
                     fontSize = 15.sp,
                     lineHeight = 21.sp

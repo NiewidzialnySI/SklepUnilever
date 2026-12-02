@@ -1,18 +1,26 @@
 package shopunilever.dominik.pl.onboarding
 
 /**
- * Wybór przy pierwszym uruchomieniu — determinuje pakiet uprawnień.
+ * Profil wybrany podczas pierwszego uruchomienia.
+ *
+ * Wybór profilu nie wymusza żadnych uprawnień.
+ * Klucze pozostają zgodne z istniejącymi SharedPreferences.
  */
-enum class RolaUzytkownika(val klucz: String, val etykieta: String, val opis: String) {
+enum class RolaUzytkownika(
+    val klucz: String,
+    val etykieta: String,
+    val opis: String
+) {
     PRACOWNIK(
         klucz = "pracownik",
         etykieta = "Pracownik",
-        opis = "Pełny dostęp do sklepu firmowego, auto-logowanie i synchronizacja SMS."
+        opis = "Profil pracownika aplikacji Sklep Unilever."
     ),
+
     RODZINA(
         klucz = "rodzina",
         etykieta = "Rodzina / znajomi",
-        opis = "Dostęp gościa — zakupy i powiadomienia bez uprawnień służbowych."
+        opis = "Profil rodzinny aplikacji Sklep Unilever."
     );
 
     companion object {
