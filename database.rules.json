@@ -1,0 +1,28 @@
+{
+  "rules": {
+    "transmitters": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "pairing_codes": {
+      "$kod": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "pc_sessions": {
+      "$sessionId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "pc_pair_codes": {
+      "$kod": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    }
+  }
+}
