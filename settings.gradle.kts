@@ -24,4 +24,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "Sklep Unilever"
 include(":app")
- 
