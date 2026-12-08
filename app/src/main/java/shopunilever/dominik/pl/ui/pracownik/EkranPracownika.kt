@@ -11,8 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
 import shopunilever.dominik.pl.dane.PreferencjeParowania
 import shopunilever.dominik.pl.firebase.PowiadomieniaParowania
@@ -21,11 +22,28 @@ import shopunilever.dominik.pl.tlo.SerwisTlaNadajnika
 import shopunilever.dominik.pl.ui.IntentyNawigacji
 import shopunilever.dominik.pl.ui.components.TloAplikacji
 
+/**
+ * Zachowuje composition, ale usuwa niewidoczną warstwę z obszaru hit-testingu.
+ * Nie używać alpha=0 jako jedynej blokady dotyku (E24).
+ */
+private fun Modifier.warstwaInteraktywna(widoczna: Boolean): Modifier {
+    val bazowy = this.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            if (widoczna) {
+                placeable.placeRelative(0, 0)
+            }
+        }
+    }
+    return if (widoczna) bazowy else bazowy.clearAndSetSemantics { }
+}
+
 @Composable
 fun EkranPracownika(modifier: Modifier = Modifier) {
     val kontekst = LocalContext.current
     var zakladka by remember { mutableStateOf(ZakladkaPracownika.DOM) }
     var pokazSklep by remember { mutableStateOf(false) }
+    var logowaniePcWTle by remember { mutableStateOf(false) }
     var restartNasluchu by remember { mutableStateOf(0) }
     val juzPowiadomione = remember { mutableSetOf<String>() }
     // Po pierwszym wejściu zakładka zostaje w pamięci — bez zimnego startu (QR + Firebase).
@@ -33,6 +51,17 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
 
     val onOtworzSklep = remember { { pokazSklep = true } }
     val onZamknijSklep = remember { { pokazSklep = false } }
+    val onLogowaniePcWTle = remember {
+        {
+            pokazSklep = false
+            logowaniePcWTle = true
+        }
+    }
+    val onZamknijLogowaniePc = remember {
+        {
+            logowaniePcWTle = false
+        }
+    }
     val onParowanieZmienione = remember {
         {
             restartNasluchu++
@@ -54,6 +83,7 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
     LaunchedEffect(chceUrzadzenia) {
         if (chceUrzadzenia) {
             pokazSklep = false
+            logowaniePcWTle = false
             zakladka = ZakladkaPracownika.URZADZENIA
             IntentyNawigacji.skonsumujOtworzUrzadzenia()
         }
@@ -73,11 +103,12 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
         }
     }
 
-    // FGS SMS tylko gdy są sparowane urządzenia (relay dla rodziny)
-    LaunchedEffect(restartNasluchu, odbiorcy.size) {
+    // FGS SMS tylko gdy są sparowane, niezablokowane urządzenia (relay dla rodziny)
+    val liczbaAktywnychOdbiorcow = odbiorcy.count { !it.zablokowany }
+    LaunchedEffect(restartNasluchu, liczbaAktywnychOdbiorcow) {
         if (PreferencjeParowania.czyAktywne(kontekst)) {
             runCatching {
-                SerwisTlaNadajnika.odswiezWgOdbiorcow(kontekst, odbiorcy.size)
+                SerwisTlaNadajnika.odswiezWgOdbiorcow(kontekst, liczbaAktywnychOdbiorcow)
             }
         } else {
             runCatching { SerwisTlaNadajnika.zatrzymaj(kontekst) }
@@ -111,36 +142,39 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
         }
     }
 
-    // Sklep jako warstwa nad zakładkami — NIE niszczy keep-alive (QR/Firebase)
+    val warstwaDom = !pokazSklep && !logowaniePcWTle
+
+    // Sklep / logowanie PC jako warstwa nad zakładkami — NIE niszczy keep-alive
     Box(modifier = modifier.fillMaxSize()) {
         TloAplikacji(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(0f)
-                .graphicsLayer {
-                    // Lekkie przyciemnienie gdy sklep otwarty; composition zostaje
-                    alpha = if (pokazSklep) 0f else 1f
-                }
+                .warstwaInteraktywna(warstwaDom)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
                     if (ZakladkaPracownika.DOM in odwiedzone) {
-                        ZakladkaWarstwa(widoczna = zakladka == ZakladkaPracownika.DOM && !pokazSklep) {
-                            EkranHomePracownika(onOtworzSklep = onOtworzSklep)
+                        ZakladkaWarstwa(widoczna = zakladka == ZakladkaPracownika.DOM && warstwaDom) {
+                            EkranHomePracownika(
+                                onOtworzSklep = onOtworzSklep,
+                                onLogowaniePcWTle = onLogowaniePcWTle,
+                                widoczna = zakladka == ZakladkaPracownika.DOM && warstwaDom
+                            )
                         }
                     }
                     if (ZakladkaPracownika.URZADZENIA in odwiedzone) {
-                        ZakladkaWarstwa(widoczna = zakladka == ZakladkaPracownika.URZADZENIA && !pokazSklep) {
+                        ZakladkaWarstwa(widoczna = zakladka == ZakladkaPracownika.URZADZENIA && warstwaDom) {
                             EkranUrzadzen(onParowanieZmienione = onParowanieZmienione)
                         }
                     }
                     if (ZakladkaPracownika.USTAWIENIA in odwiedzone) {
-                        ZakladkaWarstwa(widoczna = zakladka == ZakladkaPracownika.USTAWIENIA && !pokazSklep) {
+                        ZakladkaWarstwa(widoczna = zakladka == ZakladkaPracownika.USTAWIENIA && warstwaDom) {
                             EkranUstawien()
                         }
                     }
                 }
-                if (!pokazSklep) {
+                if (warstwaDom) {
                     DolnyPasekPracownika(
                         aktywna = zakladka,
                         onZmiana = onZmianaZakladki,
@@ -158,10 +192,21 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
                     .zIndex(2f)
             )
         }
+
+        if (logowaniePcWTle) {
+            EkranWebViewSklepu(
+                onZamknij = onZamknijLogowaniePc,
+                trybLogowaniaPc = true,
+                onSesjaPcOpublikowana = onZamknijLogowaniePc,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(3f)
+            )
+        }
     }
 }
 
-/** Zachowuje composition zakładki — widoczna warstwa dostaje touch (wyższy zIndex). */
+/** Zachowuje composition zakładki — niewidoczna bez hit-test (E24). */
 @Composable
 private fun ZakladkaWarstwa(
     widoczna: Boolean,
@@ -171,7 +216,7 @@ private fun ZakladkaWarstwa(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(if (widoczna) 1f else 0f)
-            .graphicsLayer { alpha = if (widoczna) 1f else 0f }
+            .warstwaInteraktywna(widoczna)
     ) {
         content()
     }

@@ -1,0 +1,440 @@
+"use strict";
+
+const crypto = require("crypto");
+const cookie = require("cookie");
+const admin = require("firebase-admin");
+const { onRequest } = require("firebase-functions/v2/https");
+const { setGlobalOptions } = require("firebase-functions/v2");
+const { parseCookieHeader, toCookieHeader, applySetCookie } = require("./jar");
+const {
+  PROXY_PREFIX,
+  magentoOrigin,
+  rewriteLocation,
+  rewriteBodyText,
+  rewriteOutgoingRequestUrl,
+  rewriteOutgoingBody,
+  toMagentoSideUrl,
+  shouldRewrite
+} = require("./rewrite");
+
+setGlobalOptions({ region: "europe-west1", maxInstances: 20 });
+
+admin.initializeApp();
+const db = admin.database();
+
+// Firebase Hosting przekazuje do Functions TYLKO cookie `__session`.
+const PROXY_COOKIE = "__session";
+const HMAC_SECRET =
+  process.env.PC_PROXY_HMAC_SECRET || "pc-proxy-sklepunilever-app-2026-v1";
+
+function signSid(sid) {
+  const mac = crypto.createHmac("sha256", HMAC_SECRET).update(sid).digest("base64url");
+  return `${sid}.${mac}`;
+}
+
+function verifyProxyCookie(raw) {
+  if (!raw || typeof raw !== "string") return null;
+  const i = raw.lastIndexOf(".");
+  if (i <= 0) return null;
+  const sid = raw.slice(0, i);
+  const mac = raw.slice(i + 1);
+  const expect = crypto.createHmac("sha256", HMAC_SECRET).update(sid).digest("base64url");
+  const a = Buffer.from(mac);
+  const b = Buffer.from(expect);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(sid)) return null;
+  return sid;
+}
+
+function clientCookies(req) {
+  return cookie.parse(req.headers.cookie || "");
+}
+
+async function loadJar(sid) {
+  const snap = await db.ref(`pc_proxy_jars/${sid}`).get();
+  if (!snap.exists()) return null;
+  const v = snap.val() || {};
+  if (v.expiresAt && Number(v.expiresAt) <= Date.now()) {
+    await db.ref(`pc_proxy_jars/${sid}`).remove().catch(() => {});
+    return null;
+  }
+  return {
+    cookies: typeof v.cookies === "string" ? v.cookies : "",
+    expiresAt: Number(v.expiresAt) || 0,
+    sessionId: v.sessionId || ""
+  };
+}
+
+async function saveJar(sid, cookiesHeader, expiresAt, sessionId) {
+  await db.ref(`pc_proxy_jars/${sid}`).set({
+    cookies: cookiesHeader,
+    expiresAt,
+    sessionId: sessionId || null,
+    updatedAt: Date.now()
+  });
+}
+
+/** Scal Set-Cookie w jarze transakcyjnie — unikaj wyścigu równoległych requestów checkout. */
+async function mergeJarSetCookies(sid, setCookies, expiresAt, sessionId) {
+  if (!setCookies || (Array.isArray(setCookies) && !setCookies.length)) return;
+  const ref = db.ref(`pc_proxy_jars/${sid}`);
+  await ref.transaction((cur) => {
+    if (!cur || typeof cur !== "object") return;
+    const map = parseCookieHeader(typeof cur.cookies === "string" ? cur.cookies : "");
+    applySetCookie(map, setCookies);
+    return {
+      cookies: toCookieHeader(map),
+      expiresAt: expiresAt || cur.expiresAt || null,
+      sessionId: sessionId || cur.sessionId || null,
+      updatedAt: Date.now()
+    };
+  });
+}
+
+/** POST /api/pc-session — bind decrypted Magento cookies to proxy jar */
+exports.pcApi = onRequest(
+  { cors: false, memory: "256MiB", timeoutSeconds: 30 },
+  async (req, res) => {
+    if (req.method === "OPTIONS") {
+      res.status(204).send("");
+      return;
+    }
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "method" });
+      return;
+    }
+
+    const path = String(req.path || req.url || "").split("?")[0];
+    if (!/\/pc-session\/?$/.test(path)) {
+      res.status(404).json({ error: "not_found", path });
+      return;
+    }
+
+    let body = {};
+    try {
+      if (req.rawBody && Buffer.isBuffer(req.rawBody)) {
+        body = JSON.parse(req.rawBody.toString("utf8") || "{}");
+      } else if (typeof req.body === "string") {
+        body = JSON.parse(req.body || "{}");
+      } else if (req.body && typeof req.body === "object") {
+        body = req.body;
+      }
+    } catch (_) {
+      body = {};
+    }
+
+    const sessionId = String(body.sessionId || "").trim();
+    const cookies = String(body.cookies || "").trim();
+    if (!sessionId || !cookies) {
+      res.status(400).json({ error: "missing_fields" });
+      return;
+    }
+    if (cookies.length > 16000) {
+      res.status(400).json({ error: "cookies_too_large" });
+      return;
+    }
+
+    try {
+      const snap = await db.ref(`pc_sessions/${sessionId}`).get();
+      if (!snap.exists()) {
+        res.status(404).json({ error: "session_missing" });
+        return;
+      }
+      const st = snap.child("status").val();
+      const expiresAt = Number(snap.child("expiresAt").val() || 0);
+      if (st !== "ready") {
+        res.status(409).json({ error: "not_ready", status: st });
+        return;
+      }
+      if (!expiresAt || expiresAt <= Date.now()) {
+        res.status(410).json({ error: "expired" });
+        return;
+      }
+
+      const sid = crypto.randomBytes(16).toString("hex");
+      const jarExpiry = Math.min(expiresAt, Date.now() + 2 * 60 * 60 * 1000);
+      await saveJar(sid, cookies, jarExpiry, sessionId);
+
+      await db.ref(`pc_sessions/${sessionId}`).update({
+        status: "consumed",
+        payload: null,
+        updatedAt: admin.database.ServerValue.TIMESTAMP
+      });
+
+      const token = signSid(sid);
+      // enter ustawi HttpOnly first-party (działa też przy cross-origin bind).
+      res.status(200).json({
+        ok: true,
+        shopPath: `${PROXY_PREFIX}/enter?t=${encodeURIComponent(token)}`
+      });
+    } catch (e) {
+      console.error("pcApi", e);
+      res.status(500).json({ error: "server" });
+    }
+  }
+);
+
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailers",
+  "transfer-encoding",
+  "upgrade",
+  "host",
+  "content-length",
+  "cookie",
+  "accept-encoding"
+]);
+
+/** GET|POST /sklep/** — reverse proxy Magento with server-side cookie jar */
+exports.pcProxy = onRequest(
+  { cors: false, memory: "512MiB", timeoutSeconds: 60 },
+  async (req, res) => {
+    try {
+      const rawUrl = req.url || "/";
+      let pathOnly = rawUrl.split("?")[0];
+      if (pathOnly.startsWith(PROXY_PREFIX)) {
+        pathOnly = pathOnly.slice(PROXY_PREFIX.length) || "/";
+      }
+
+      // /sklep/enter?t= — first-party cookie + redirect
+      if (pathOnly === "/enter" || pathOnly === "/enter/") {
+        res.setHeader("Cache-Control", "private");
+        const q = new URL(rawUrl, "https://sklepunilever-app.web.app");
+        const token = q.searchParams.get("t") || "";
+        const enterSid = verifyProxyCookie(token);
+        if (!enterSid) {
+          res.status(400).send("Bad token");
+          return;
+        }
+        const row = await loadJar(enterSid);
+        if (!row) {
+          res.status(410).send("Expired");
+          return;
+        }
+        const maxAge = Math.max(60, Math.floor((row.expiresAt - Date.now()) / 1000));
+        res.setHeader(
+          "Set-Cookie",
+          cookie.serialize(PROXY_COOKIE, token, {
+            httpOnly: true,
+            secure: true,
+            sameSite: "Lax",
+            path: "/",
+            maxAge
+          })
+        );
+        res.redirect(302, `${PROXY_PREFIX}/`);
+        return;
+      }
+
+      const parsed = clientCookies(req);
+      const sid = verifyProxyCookie(parsed[PROXY_COOKIE]);
+      if (!sid) {
+        res.setHeader("Cache-Control", "private");
+        res.status(401).send(
+          "<!doctype html><meta charset=utf-8><title>Sesja</title>" +
+            "<p>Brak sesji proxy. Wróć do <a href=/>logowania PC</a> i zeskanuj kod.</p>"
+        );
+        return;
+      }
+
+      const jarRow = await loadJar(sid);
+      if (!jarRow) {
+        res.setHeader("Cache-Control", "private");
+        res.status(401).send(
+          "<!doctype html><meta charset=utf-8><title>Sesja</title>" +
+            "<p>Sesja wygasła. Wróć do <a href=/>logowania PC</a>.</p>"
+        );
+        return;
+      }
+
+      // Strip /sklep prefix (rawUrl already captured above)
+      let pathWithQuery = rawUrl;
+      if (pathWithQuery.startsWith(PROXY_PREFIX)) {
+        pathWithQuery = pathWithQuery.slice(PROXY_PREFIX.length) || "/";
+      }
+      if (!pathWithQuery.startsWith("/")) pathWithQuery = "/" + pathWithQuery;
+      // uenc w ścieżce: zamień return URL na publiczny proxy (cart/add, checkout)
+      pathWithQuery = rewriteOutgoingRequestUrl(pathWithQuery);
+
+      const pathOnlyTarget = pathWithQuery.split("?")[0];
+      const queryPart = pathWithQuery.includes("?")
+        ? "?" + pathWithQuery.split("?").slice(1).join("?")
+        : "";
+      const target = magentoOrigin(pathOnlyTarget) + queryPart;
+
+      const jarMap = parseCookieHeader(jarRow.cookies);
+      const headers = {};
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (!k || HOP_BY_HOP.has(k.toLowerCase())) continue;
+        if (k.toLowerCase() === "set-cookie") continue;
+        headers[k] = v;
+      }
+      headers["cookie"] = toCookieHeader(jarMap);
+      headers["host"] = "sklepfirmowyunilever.pl";
+      headers["accept-encoding"] = "identity";
+      if (headers["referer"]) {
+        headers["referer"] = toMagentoSideUrl(headers["referer"]);
+      }
+      if (headers["Referer"]) {
+        headers["Referer"] = toMagentoSideUrl(headers["Referer"]);
+      }
+      if (headers["origin"]) {
+        headers["origin"] = "https://sklepfirmowyunilever.pl";
+      }
+      if (headers["Origin"]) {
+        headers["Origin"] = "https://sklepfirmowyunilever.pl";
+      }
+
+      const init = {
+        method: req.method,
+        headers,
+        redirect: "manual"
+      };
+
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        let buf = null;
+        if (Buffer.isBuffer(req.rawBody) && req.rawBody.length) {
+          buf = req.rawBody;
+        } else if (typeof req.body === "string" && req.body.length) {
+          buf = Buffer.from(req.body);
+        } else if (Buffer.isBuffer(req.body) && req.body.length) {
+          buf = req.body;
+        } else if (req.body && typeof req.body === "object") {
+          const ct0 = String(req.headers["content-type"] || "");
+          if (ct0.includes("application/json")) {
+            buf = Buffer.from(JSON.stringify(req.body));
+          } else if (ct0.includes("application/x-www-form-urlencoded")) {
+            buf = Buffer.from(new URLSearchParams(req.body).toString());
+          }
+        }
+        if (buf && buf.length) {
+          buf = rewriteOutgoingBody(buf, req.headers["content-type"]);
+          init.body = buf;
+          headers["content-length"] = String(buf.length);
+        } else if (/cart\/add|checkout/i.test(pathOnlyTarget)) {
+          console.warn("pcProxy empty body", req.method, pathOnlyTarget);
+        }
+      }
+
+      const upstream = await fetch(target, init);
+      let setCookies = upstream.headers.getSetCookie
+        ? upstream.headers.getSetCookie()
+        : [];
+      if (!setCookies.length) {
+        const sc = upstream.headers.raw && upstream.headers.raw()["set-cookie"];
+        if (sc) setCookies = sc;
+      }
+      if (setCookies && setCookies.length) {
+        applySetCookie(jarMap, setCookies);
+        await mergeJarSetCookies(
+          sid,
+          setCookies,
+          jarRow.expiresAt,
+          jarRow.sessionId
+        );
+      }
+
+      const ct = upstream.headers.get("content-type") || "";
+      const loc = upstream.headers.get("location");
+      const formKey = jarMap.get("form_key") || "";
+      const mageCacheSessid = jarMap.get("mage-cache-sessid") || "";
+      const sectionDataIds = jarMap.get("section_data_ids") || "";
+
+      for (const [k, v] of upstream.headers.entries()) {
+        const lk = k.toLowerCase();
+        if (
+          lk === "set-cookie" ||
+          lk === "content-encoding" ||
+          lk === "content-length" ||
+          lk === "transfer-encoding" ||
+          lk === "content-security-policy" ||
+          lk === "content-security-policy-report-only" ||
+          lk === "x-frame-options" ||
+          lk === "strict-transport-security"
+        ) {
+          continue;
+        }
+        if (lk === "location") {
+          res.setHeader("location", rewriteLocation(loc));
+          continue;
+        }
+        try {
+          res.setHeader(k, v);
+        } catch (_) {
+          /* invalid header */
+        }
+      }
+
+      const noStore =
+        /section\/load|customer\/section/i.test(pathOnlyTarget) ||
+        /json/i.test(ct);
+      res.setHeader(
+        "Cache-Control",
+        noStore ? "private, no-store, max-age=0" : "private"
+      );
+
+      // Mostek cookies JS Magento (minicart / customer-data).
+      const browserCookies = [];
+      if (formKey) {
+        browserCookies.push(
+          cookie.serialize("form_key", formKey, {
+            path: "/",
+            secure: true,
+            sameSite: "Lax",
+            httpOnly: false,
+            maxAge: 60 * 60 * 24
+          })
+        );
+      }
+      if (mageCacheSessid) {
+        browserCookies.push(
+          cookie.serialize("mage-cache-sessid", mageCacheSessid, {
+            path: "/",
+            secure: true,
+            sameSite: "Lax",
+            httpOnly: false,
+            maxAge: 60 * 60 * 24
+          })
+        );
+      }
+      // Nie wstrzykuj section_data_ids z jara: przy pustym mage-cache-storage
+      // Magento uznaje sekcje za świeże i minicart zostaje pusty do kliknięcia.
+      if (browserCookies.length) {
+        res.setHeader("set-cookie", browserCookies);
+      }
+
+      if (upstream.status >= 300 && upstream.status < 400 && loc) {
+        res.status(upstream.status);
+        res.setHeader("location", rewriteLocation(loc));
+        res.end();
+        return;
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (shouldRewrite(ct)) {
+        const text = rewriteBodyText(buf.toString("utf8"), {
+          formKey,
+          mageCacheSessid,
+          sectionDataIds
+        });
+        const out = Buffer.from(text, "utf8");
+        res.status(upstream.status);
+        res.setHeader("content-type", ct);
+        res.setHeader("content-length", String(out.length));
+        res.end(out);
+        return;
+      }
+
+      res.status(upstream.status);
+      res.setHeader("content-length", String(buf.length));
+      res.end(buf);
+    } catch (e) {
+      console.error("pcProxy", e);
+      res.status(502).send("Proxy error");
+    }
+  }
+);

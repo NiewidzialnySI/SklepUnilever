@@ -1,13 +1,18 @@
 package shopunilever.dominik.pl.ui.ekrany
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -122,10 +127,22 @@ fun EkranUprawnien(
     }
 
     var oczekujaceId by remember { mutableStateOf<String?>(null) }
+    /** UX-01: system nie pokaże już dialogu → kolejny tap otwiera ustawienia aplikacji. */
+    var trwaleOdmowione by remember { mutableStateOf(setOf<String>()) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) {
+    ) { wynik ->
+        val id = oczekujaceId
         odswiezWszystkie()
+        val odmowione = wynik.filterValues { !it }.keys
+        val aktywnosc = kontekst.znajdzActivity()
+        if (id != null &&
+            aktywnosc != null &&
+            odmowione.isNotEmpty() &&
+            odmowione.none { ActivityCompat.shouldShowRequestPermissionRationale(aktywnosc, it) }
+        ) {
+            trwaleOdmowione = trwaleOdmowione + id
+        }
         oczekujaceId = null
     }
 
@@ -134,13 +151,19 @@ fun EkranUprawnien(
             RodzajProsby.RUNTIME -> {
                 if (pozycja.uprawnieniaRuntime.isEmpty()) {
                     stan = stan + (pozycja.id to true)
+                } else if (pozycja.id in trwaleOdmowione) {
+                    otworzUstawieniaAplikacji(kontekst)
                 } else {
                     oczekujaceId = pozycja.id
                     launcher.launch(pozycja.uprawnieniaRuntime.toTypedArray())
                 }
             }
             RodzajProsby.INSTALACJA_APK -> {
-                kontekst.startActivity(AktualizacjaAplikacji.intentUstawienNieznaneZrodla(kontekst))
+                runCatching {
+                    kontekst.startActivity(AktualizacjaAplikacji.intentUstawienNieznaneZrodla(kontekst))
+                }.onFailure {
+                    Toast.makeText(kontekst, "Nie udało się otworzyć ustawień instalacji", Toast.LENGTH_SHORT).show()
+                }
             }
             RodzajProsby.BATERIA -> {
                 val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -152,13 +175,26 @@ fun EkranUprawnien(
                     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                kontekst.startActivity(intent)
+                runCatching {
+                    kontekst.startActivity(intent)
+                }.onFailure {
+                    runCatching {
+                        kontekst.startActivity(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.onFailure {
+                        Toast.makeText(kontekst, "Otwórz ustawienia baterii ręcznie", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     }
 
     val wymaganeOk = lista.filter { it.wymagane }.all { stan[it.id] == true }
     val brakujaceWymagane = lista.filter { it.wymagane && stan[it.id] != true }
+    // UX-01: pracownik bez SMS = tryb ograniczony (ręczny kod, brak relay dla rodziny)
+    val trybOgraniczony = lista.any { it.id == "sms" } && stan["sms"] != true
 
     TloAplikacji(modifier = modifier) {
         Column(
@@ -189,6 +225,26 @@ fun EkranUprawnien(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            if (trybOgraniczony) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TloKarty)
+                        .border(1.dp, AkcentNeon.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = "Tryb ograniczony: bez uprawnień SMS kod logowania wpiszesz ręcznie, " +
+                            "a sparowana rodzina nie dostanie go automatycznie. SMS możesz włączyć później.",
+                        color = TekstDrugi,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             if (brakujaceWymagane.isNotEmpty()) {
                 Box(
@@ -238,7 +294,7 @@ fun EkranUprawnien(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Wejdź do sklepu",
+                        text = if (trybOgraniczony) "Wejdź (tryb ograniczony)" else "Wejdź do sklepu",
                         color = TekstNaAkcencie,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -246,6 +302,28 @@ fun EkranUprawnien(
                 }
             }
         }
+    }
+}
+
+private fun Context.znajdzActivity(): Activity? {
+    var c: Context = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
+private fun otworzUstawieniaAplikacji(kontekst: Context) {
+    runCatching {
+        kontekst.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", kontekst.packageName, null)
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.onFailure {
+        Toast.makeText(kontekst, "Otwórz ustawienia aplikacji ręcznie", Toast.LENGTH_SHORT).show()
     }
 }
 

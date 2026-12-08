@@ -47,6 +47,24 @@ data class DaneLogowaniaZdalne(
     val haslo: String
 )
 
+data class PodgladPrzywracania(
+    val kod: String,
+    val uidNadajnika: String,
+    val odbiorcy: List<OdbiorcaPolaczony>
+)
+
+/** Wpis katalogu kodów (long-press QR 10 s) — do znalezienia „swojego” po urządzeniach. */
+data class WpisKataloguKodow(
+    val kod: String,
+    val uidNadajnika: String,
+    val createdAt: Long,
+    val liczbaUrzadzen: Int,
+    val nazwyUrzadzen: List<String>,
+    val emailNadajnika: String,
+    val czyAktualny: Boolean,
+    val czyMoznaPrzywrocic: Boolean
+)
+
 /** Wynik próby wejścia do sklepu z profilu rodziny. */
 sealed class WynikWejsciaSklepu {
     data object MoznaWejsc : WynikWejsciaSklepu()
@@ -84,16 +102,331 @@ object SerwisParowania {
         db.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).setValue(
             mapOf(
                 "transmitterUid" to uid,
-                "createdAt" to System.currentTimeMillis()
+                "createdAt" to System.currentTimeMillis(),
+                "email" to email.ifBlank { null },
+                "receiverCount" to 0,
+                "receiverNames" to emptyList<String>()
             )
         ).await()
 
         PreferencjeParowania.zapisz(context, kod, uid)
         publikujDaneLogowania(context)
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
         runCatching {
             shopunilever.dominik.pl.tlo.SerwisTlaNadajnika.uruchomJesliTrzeba(context.applicationContext)
         }
         return kod
+    }
+
+    /** Maskuje nazwę urządzenia: „Sam…” → „Sa****” (katalog QR). */
+    fun maskujNazweUrzadzenia(nazwa: String): String {
+        val t = nazwa.trim()
+        if (t.isEmpty()) return "—"
+        if (t.length <= 2) return "*".repeat(t.length.coerceAtLeast(1))
+        val widoczne = t.take(2)
+        return widoczne + "*".repeat((t.length - 2).coerceIn(2, 10))
+    }
+
+    /**
+     * Denormalizacja odbiorców na pairing_codes —
+     * katalog + przejęcie kodu z innego telefonu bez odczytu cudzych credentials.
+     */
+    suspend fun zsynchronizujPodsumowanieKodu(context: Context) {
+        FirebaseSklepik.upewnijSie(context)
+        val uid = PreferencjeParowania.uid(context).ifBlank { return }
+        val kod = PreferencjeParowania.kod(context).ifBlank { return }
+        val baza = FirebaseSklepik.baza(context).reference
+        val snap = baza
+            .child(StaleFirebase.Sciezki.TRANSMITTERS)
+            .child(uid)
+            .child("receivers")
+            .get()
+            .await()
+        val mapa = linkedMapOf<String, Any>()
+        val nazwy = mutableListOf<String>()
+        snap.children.forEach { dziecko ->
+            val id = dziecko.key ?: return@forEach
+            val nazwa = dziecko.child("deviceName").getValue(String::class.java)?.trim()
+                ?.ifBlank { null } ?: "Urządzenie"
+            nazwy.add(nazwa)
+            mapa[id] = mapOf(
+                "deviceName" to nazwa,
+                "blocked" to (dziecko.child("blocked").getValue(Boolean::class.java) == true),
+                "autoLogowanie" to (dziecko.child("autoLogowanie").getValue(Boolean::class.java) ?: true),
+                "approvedAt" to (dziecko.child("approvedAt").getValue(Long::class.java) ?: 0L)
+            )
+        }
+        nazwy.sort()
+        val email = PreferencjeKonta.email(context).trim().ifBlank { null }
+        val payload = mapOf(
+            "transmitterUid" to uid,
+            "updatedAt" to System.currentTimeMillis(),
+            "email" to email,
+            "receiverCount" to nazwy.size,
+            "receiverNames" to nazwy,
+            "receivers" to mapa
+        )
+        // Mirror na aktualnym kodzie + wszystkich historycznych tego nadajnika
+        baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).updateChildren(payload).await()
+        runCatching {
+            val wszystkie = baza.child(StaleFirebase.Sciezki.PAIRING_CODES).get().await()
+            wszystkie.children.forEach { dziecko ->
+                val inny = dziecko.key ?: return@forEach
+                if (inny == kod) return@forEach
+                if (dziecko.child("transmitterUid").getValue(String::class.java) != uid) return@forEach
+                baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(inny)
+                    .updateChildren(payload)
+                    .await()
+            }
+        }
+    }
+
+    /** Lista wszystkich kodów RTDB — urządzenia z denorm / własnego nadajnika. */
+    suspend fun pobierzKatalogKodow(context: Context): List<WpisKataloguKodow> {
+        FirebaseSklepik.upewnijSie(context)
+        val uidAuth = FirebaseSklepik.zalogujAnonimowo(context)
+        val kodAktualny = PreferencjeParowania.kod(context)
+        PreferencjeParowania.zapiszUidNadajnika(context, uidAuth)
+        val baza = FirebaseSklepik.baza(context).reference
+        // Najpierw odśwież mirror własnego kodu (żeby katalog miał nazwy)
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
+        val snap = baza.child(StaleFirebase.Sciezki.PAIRING_CODES).get().await()
+
+        val wlasneReceivers: List<OdbiorcaPolaczony> = runCatching {
+            baza.child(StaleFirebase.Sciezki.TRANSMITTERS)
+                .child(uidAuth)
+                .child("receivers")
+                .get()
+                .await()
+                .children
+                .mapNotNull { dziecko ->
+                    val id = dziecko.key ?: return@mapNotNull null
+                    OdbiorcaPolaczony(
+                        id = id,
+                        nazwa = dziecko.child("deviceName").getValue(String::class.java) ?: "Urządzenie",
+                        zablokowany = dziecko.child("blocked").getValue(Boolean::class.java) == true,
+                        autoLogowanie = dziecko.child("autoLogowanie").getValue(Boolean::class.java) ?: true
+                    )
+                }
+        }.getOrDefault(emptyList())
+
+        return snap.children.mapNotNull { dziecko ->
+            val kod = dziecko.key?.let { PreferencjeParowania.normalizuj(it) } ?: return@mapNotNull null
+            if (kod.length != StaleFirebase.DLUGOSC_KODU) return@mapNotNull null
+            val tx = dziecko.child("transmitterUid").getValue(String::class.java).orEmpty()
+            if (tx.isBlank()) return@mapNotNull null
+            val createdAt = dziecko.child("createdAt").getValue(Long::class.java) ?: 0L
+            val email = dziecko.child("email").getValue(String::class.java).orEmpty()
+
+            val nazwyZDenorm = dziecko.child("receiverNames").children.mapNotNull {
+                it.getValue(String::class.java)?.trim()?.ifBlank { null }
+            }.ifEmpty {
+                dziecko.child("receivers").children.mapNotNull {
+                    it.child("deviceName").getValue(String::class.java)?.trim()?.ifBlank { null }
+                }
+            }
+            val countDenorm = dziecko.child("receiverCount").getValue(Int::class.java)
+                ?: nazwyZDenorm.size
+
+            val (liczba, nazwy) = if (tx == uidAuth) {
+                // Ten sam nadajnik: zawsze żywe receivers (wspólne dla wszystkich jego kodów)
+                val live = wlasneReceivers.map { it.nazwa }
+                if (live.isNotEmpty()) live.size to live else countDenorm to nazwyZDenorm
+            } else {
+                countDenorm to nazwyZDenorm
+            }
+
+            WpisKataloguKodow(
+                kod = kod,
+                uidNadajnika = tx,
+                createdAt = createdAt,
+                liczbaUrzadzen = liczba,
+                nazwyUrzadzen = nazwy.map { maskujNazweUrzadzenia(it) },
+                emailNadajnika = email,
+                czyAktualny = kod == kodAktualny,
+                // Prywatna apka Dominika — każdy kod można przejąć na ten telefon
+                czyMoznaPrzywrocic = true
+            )
+        }.sortedWith(
+            compareByDescending<WpisKataloguKodow> { it.czyAktualny }
+                .thenByDescending { it.liczbaUrzadzen }
+                .thenByDescending { it.createdAt }
+        )
+    }
+
+    /**
+     * Podgląd dowolnego kodu (także z innego telefonu) — urządzenia z mirror / transmitters.
+     */
+    suspend fun sprawdzKodDoPrzywrocenia(
+        context: Context,
+        surowyKod: String
+    ): PodgladPrzywracania {
+        val kod = PreferencjeParowania.normalizuj(surowyKod)
+        require(
+            kod.length == StaleFirebase.DLUGOSC_KODU &&
+                kod.all { it in StaleFirebase.ALFABET }
+        ) { "Nieprawidłowy format kodu" }
+
+        FirebaseSklepik.upewnijSie(context)
+        val uidAuth = FirebaseSklepik.zalogujAnonimowo(context)
+        PreferencjeParowania.zapiszUidNadajnika(context, uidAuth)
+
+        val baza = FirebaseSklepik.baza(context).reference
+        val przypisanie = baza
+            .child(StaleFirebase.Sciezki.PAIRING_CODES)
+            .child(kod)
+            .get()
+            .await()
+        require(przypisanie.exists()) { "Nie znaleziono kodu w bazie" }
+        val wlasciciel = przypisanie.child("transmitterUid").getValue(String::class.java)
+            ?: error("Kod bez nadajnika")
+
+        val odbiorcyZMirror = przypisanie.child("receivers").children.mapNotNull { dziecko ->
+            val id = dziecko.key ?: return@mapNotNull null
+            OdbiorcaPolaczony(
+                id = id,
+                nazwa = dziecko.child("deviceName").getValue(String::class.java) ?: "Urządzenie",
+                zablokowany = dziecko.child("blocked").getValue(Boolean::class.java) == true,
+                autoLogowanie = dziecko.child("autoLogowanie").getValue(Boolean::class.java) ?: true
+            )
+        }
+        val odbiorcy = if (odbiorcyZMirror.isNotEmpty()) {
+            odbiorcyZMirror
+        } else if (wlasciciel == uidAuth) {
+            baza.child(StaleFirebase.Sciezki.TRANSMITTERS)
+                .child(uidAuth)
+                .child("receivers")
+                .get()
+                .await()
+                .children
+                .mapNotNull { dziecko ->
+                    val id = dziecko.key ?: return@mapNotNull null
+                    OdbiorcaPolaczony(
+                        id = id,
+                        nazwa = dziecko.child("deviceName").getValue(String::class.java) ?: "Urządzenie",
+                        zablokowany = dziecko.child("blocked").getValue(Boolean::class.java) == true,
+                        autoLogowanie = dziecko.child("autoLogowanie").getValue(Boolean::class.java) ?: true
+                    )
+                }
+        } else {
+            przypisanie.child("receiverNames").children.mapIndexedNotNull { idx, n ->
+                val nazwa = n.getValue(String::class.java)?.trim()?.ifBlank { null } ?: return@mapIndexedNotNull null
+                OdbiorcaPolaczony(id = "n$idx", nazwa = nazwa, zablokowany = false)
+            }
+        }
+
+        return PodgladPrzywracania(
+            kod = kod,
+            uidNadajnika = wlasciciel,
+            odbiorcy = odbiorcy
+        )
+    }
+
+    /**
+     * Przywraca kod na tym telefonie ALBO przejmuje kod z innego smartfona:
+     * kopiuje odbiorców z mirror pairing_codes → nowy nadajnik, przepina kod.
+     */
+    suspend fun przywrocKodParowania(context: Context, surowyKod: String): String {
+        val podglad = sprawdzKodDoPrzywrocenia(context, surowyKod)
+        val kod = podglad.kod
+        val staryUid = podglad.uidNadajnika
+        FirebaseSklepik.upewnijSie(context)
+        val nowyUid = FirebaseSklepik.zalogujAnonimowo(context)
+        val baza = FirebaseSklepik.baza(context).reference
+        val email = PreferencjeKonta.email(context)
+
+        if (staryUid == nowyUid) {
+            baza.child(StaleFirebase.Sciezki.TRANSMITTERS).child(nowyUid).updateChildren(
+                mapOf(
+                    "syncCode" to kod,
+                    "updatedAt" to System.currentTimeMillis(),
+                    "active" to true,
+                    "email" to email.ifBlank { null },
+                    "role" to "nadajnik"
+                )
+            ).await()
+        } else {
+            // Przejęcie z innego telefonu — odbiorcy z mirror (lub pusta lista)
+            val mirror = baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).get().await()
+            val receiversRef = baza.child(StaleFirebase.Sciezki.TRANSMITTERS)
+                .child(nowyUid)
+                .child("receivers")
+            val updates = hashMapOf<String, Any?>()
+            mirror.child("receivers").children.forEach { dziecko ->
+                val id = dziecko.key ?: return@forEach
+                updates[id] = mapOf(
+                    "deviceName" to (dziecko.child("deviceName").getValue(String::class.java) ?: "Urządzenie"),
+                    "blocked" to (dziecko.child("blocked").getValue(Boolean::class.java) == true),
+                    "autoLogowanie" to (dziecko.child("autoLogowanie").getValue(Boolean::class.java) ?: true),
+                    "approvedAt" to (dziecko.child("approvedAt").getValue(Long::class.java)
+                        ?: System.currentTimeMillis())
+                )
+            }
+            // Fallback: same-uid live copy already handled; cross-phone names-only
+            if (updates.isEmpty()) {
+                podglad.odbiorcy.forEach { o ->
+                    if (o.id.startsWith("n")) return@forEach
+                    updates[o.id] = mapOf(
+                        "deviceName" to o.nazwa,
+                        "blocked" to o.zablokowany,
+                        "autoLogowanie" to o.autoLogowanie,
+                        "approvedAt" to System.currentTimeMillis()
+                    )
+                }
+            }
+            if (updates.isNotEmpty()) {
+                receiversRef.updateChildren(updates).await()
+            }
+            baza.child(StaleFirebase.Sciezki.TRANSMITTERS).child(nowyUid).updateChildren(
+                mapOf(
+                    "syncCode" to kod,
+                    "updatedAt" to System.currentTimeMillis(),
+                    "active" to true,
+                    "email" to email.ifBlank { null },
+                    "role" to "nadajnik"
+                )
+            ).await()
+            // Stary nadajnik — oznacz nieaktywny (best-effort)
+            runCatching {
+                baza.child(StaleFirebase.Sciezki.TRANSMITTERS).child(staryUid).updateChildren(
+                    mapOf(
+                        "active" to false,
+                        "updatedAt" to System.currentTimeMillis()
+                    )
+                ).await()
+            }
+        }
+
+        baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).updateChildren(
+            mapOf(
+                "transmitterUid" to nowyUid,
+                "updatedAt" to System.currentTimeMillis(),
+                "email" to email.ifBlank { null }
+            )
+        ).await()
+
+        PreferencjeParowania.zapisz(context, kod, nowyUid)
+        runCatching { publikujDaneLogowania(context) }
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
+        return kod
+    }
+
+    /** Rodzina: odśwież UID nadajnika z pairing_codes (po przejęciu kodu na nowy telefon). */
+    suspend fun odswiezUidNadajnikaDlaOdbiorcy(context: Context) {
+        val kod = PreferencjeOdbiorcy.kod(context).ifBlank { return }
+        FirebaseSklepik.upewnijSie(context)
+        FirebaseSklepik.zalogujAnonimowo(context)
+        val tx = FirebaseSklepik.baza(context).reference
+            .child(StaleFirebase.Sciezki.PAIRING_CODES)
+            .child(PreferencjeParowania.normalizuj(kod))
+            .child("transmitterUid")
+            .get()
+            .await()
+            .getValue(String::class.java)
+            .orEmpty()
+        if (tx.isNotBlank() && tx != PreferencjeOdbiorcy.uidNadajnika(context)) {
+            PreferencjeOdbiorcy.ustawUidNadajnika(context, tx)
+        }
     }
 
     /**
@@ -131,6 +464,13 @@ object SerwisParowania {
         val haslo = PreferencjeKonta.haslo(context)
         if (email.isBlank() || haslo.isBlank()) return
         val kod = PreferencjeParowania.kod(context)
+        // SEC-03: OSTRZEŻENIE — email i hasło zapisywane w Firebase RTDB w formie jawnej!
+        // W produkcji należy je zaszyfrować przed zapisaniem (np. AES-GCM z kluczem z keystore).
+        android.util.Log.w(
+            "SerwisParowania",
+            "SEC-03: Zapisywanie credentials (email/hasło) w Firebase RTDB w formie jawnej! " +
+                "Zaszyfruj przed produkcją."
+        )
         FirebaseSklepik.baza(context).reference
             .child(StaleFirebase.Sciezki.TRANSMITTERS)
             .child(uid)
@@ -260,6 +600,7 @@ object SerwisParowania {
         ).await()
         // Upewnij się, że rodzina ma świeże dane logowania
         runCatching { publikujDaneLogowania(context) }
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
     }
 
     suspend fun odrzucProsbe(context: Context, prosbaId: String) {
@@ -288,6 +629,7 @@ object SerwisParowania {
             .child("deviceName")
             .setValue(czysta)
             .await()
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
     }
 
     suspend fun ustawAutoLogowanie(context: Context, odbiorcaId: String, wlacz: Boolean) {
@@ -310,6 +652,7 @@ object SerwisParowania {
         ref.child("receivers").child(odbiorcaId).removeValue().await()
         ref.child("accessRequests").child(odbiorcaId).removeValue().await()
         ref.child("loginRequests").child(odbiorcaId).removeValue().await()
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
     }
 
     /** Nowy kod QR — kasuje wszystkie sparowane urządzenia i prośby. */
@@ -321,6 +664,7 @@ object SerwisParowania {
         ref.child("receivers").removeValue().await()
         ref.child("accessRequests").removeValue().await()
         ref.child("loginRequests").removeValue().await()
+        runCatching { zsynchronizujPodsumowanieKodu(context) }
     }
 
     /** Rodzina: zapis wejścia do sklepu (bez urządzenia pracownika). */
@@ -720,7 +1064,13 @@ object SerwisParowania {
                 if (!snapshot.exists()) return
                 val kod = snapshot.child("kod").getValue(String::class.java).orEmpty()
                 val ts = snapshot.child("ts").getValue(Long::class.java) ?: 0L
-                if (kod.length >= 4 && czyKodSmsNowszyNiz(ts, ostatniTs)) {
+                val teraz = System.currentTimeMillis()
+                val poprawnyWiek = ts <= teraz && ts > teraz - 300_000L
+                if (
+                    kod.length in 4..12 &&
+                    poprawnyWiek &&
+                    czyKodSmsNowszyNiz(ts, ostatniTs)
+                ) {
                     ostatniTs = ts
                     trySend(kod)
                 }

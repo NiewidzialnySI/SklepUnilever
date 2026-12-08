@@ -10,7 +10,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,8 +24,10 @@ import org.json.JSONObject
 import shopunilever.dominik.pl.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Autoaktualizacja (jak SelfUpdatingApp / hermes-mobile / riffle):
@@ -45,7 +50,8 @@ object AktualizacjaAplikacji {
         val versionCode: Int,
         val versionName: String,
         val apkUrl: String,
-        val changelog: String
+        val changelog: String,
+        val sha256: String = ""
     )
 
     sealed class Stan {
@@ -60,11 +66,17 @@ object AktualizacjaAplikacji {
     }
 
     private const val NAZWA_APK_POBRANE = "sklep-unilever-update.apk"
+    private const val MAX_APK_BYTES = 250L * 1024L * 1024L
 
     private val _stan = MutableStateFlow<Stan>(Stan.Bezczynny)
     val stan: StateFlow<Stan> = _stan.asStateFlow()
     private val mutex = Mutex()
     @Volatile private var ostatnieSprawdzenieMs = 0L
+    @Volatile private var aktywnePobieranie: Job? = null
+
+    fun anulujPobieranie() {
+        aktywnePobieranie?.cancel()
+    }
 
     fun lokalnaWersja(): String =
         "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
@@ -94,6 +106,10 @@ object AktualizacjaAplikacji {
      * Nie zależy od roli użytkownika.
      */
     suspend fun sprawdzPrzyStarcie(context: Context) {
+        if (!BuildConfig.FEATURE_SIDELOAD_UPDATE) {
+            _stan.value = Stan.Bezczynny
+            return
+        }
         // Domyślnie włączone; wyłączenie tylko jawne w prefs
         if (!autoSprawdzaj(context)) return
         val teraz = System.currentTimeMillis()
@@ -152,7 +168,15 @@ object AktualizacjaAplikacji {
                 }
                 wynik
             } catch (e: Exception) {
-                val blad = Stan.Blad(e.message?.takeIf { it.isNotBlank() } ?: "Błąd sprawdzania")
+                val komunikat = when {
+                    e.message == "GitHub: brak autoryzacji (401)" ->
+                        "GitHub: sprawdź autoryzację"
+                    e.message == "GitHub: odmowa dostępu (403)" ->
+                        "GitHub: brak dostępu lub limit API"
+                    else ->
+                        "Nie udało się sprawdzić aktualizacji"
+                }
+                val blad = Stan.Blad(komunikat)
                 // Przy starcie nie zasłaniaj UI błędem sieci — cicho
                 _stan.value = if (cichyGdyAktualna) Stan.Bezczynny else blad
                 blad
@@ -165,17 +189,28 @@ object AktualizacjaAplikacji {
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (_stan.value is Stan.Pobieranie) return@withLock false
+                aktywnePobieranie = currentCoroutineContext()[Job]
                 try {
                     _stan.value = Stan.Pobieranie(0.02f, info)
                     val plik = pobierzDoCache(context, info) { p ->
                         _stan.value = Stan.Pobieranie(p, info)
                     }
+                    if (info.sha256.isNotBlank()) {
+                        weryfikujSha256(plik, info.sha256)
+                    }
                     weryfikujPodpisApk(context, plik)
                     _stan.value = Stan.GotowaDoInstalacji(plik, info)
                     true
-                } catch (e: Exception) {
-                    _stan.value = Stan.Blad(e.message?.takeIf { it.isNotBlank() } ?: "Błąd pobierania")
+                } catch (e: CancellationException) {
+                    _stan.value = Stan.Dostepna(info)
                     false
+                } catch (e: Exception) {
+                    _stan.value = Stan.Blad(
+                        "Nie udało się pobrać lub zweryfikować aktualizacji"
+                    )
+                    false
+                } finally {
+                    aktywnePobieranie = null
                 }
             }
         }
@@ -185,11 +220,34 @@ object AktualizacjaAplikacji {
         info: InfoWersji,
         postep: (Float) -> Unit
     ): File {
-        val dir = File(context.cacheDir, "apk").apply { mkdirs() }
-        val plik = File(dir, NAZWA_APK_POBRANE)
-        if (plik.exists()) plik.delete()
-        pobierzPlik(info.apkUrl, plik, githubToken(context), postep)
-        return plik
+        val dir = File(context.cacheDir, "apk")
+        require(dir.isDirectory || dir.mkdirs())
+        val docelowy = File(dir, NAZWA_APK_POBRANE)
+        // .part.apk — getPackageArchiveInfo rozpoznaje APK po rozszerzeniu
+        val tymczasowy = File(dir, "$NAZWA_APK_POBRANE.part.apk")
+        tymczasowy.delete()
+        try {
+            pobierzPlik(
+                info.apkUrl,
+                tymczasowy,
+                githubToken(context),
+                postep
+            )
+            if (info.sha256.isNotBlank()) {
+                weryfikujSha256(tymczasowy, info.sha256)
+            }
+            weryfikujPodpisApk(context, tymczasowy)
+            if (docelowy.exists() && !docelowy.delete()) {
+                throw IOException("Nie można zastąpić APK")
+            }
+            if (!tymczasowy.renameTo(docelowy)) {
+                tymczasowy.copyTo(docelowy, overwrite = true)
+                tymczasowy.delete()
+            }
+            return docelowy
+        } finally {
+            if (tymczasowy.exists()) tymczasowy.delete()
+        }
     }
 
     /**
@@ -324,7 +382,34 @@ object AktualizacjaAplikacji {
                 host == "objects.githubusercontent.com" ||
                 host.endsWith(".githubusercontent.com")
         ) { "apkUrl spoza zaufanego hosta GitHub" }
-        return InfoWersji(code, name, apk, o.optString("changelog", ""))
+        return InfoWersji(
+            versionCode = code,
+            versionName = name,
+            apkUrl = apk,
+            changelog = o.optString("changelog", ""),
+            sha256 = o.optString("sha256", "")
+        )
+    }
+
+    private fun weryfikujSha256(plik: File, oczekiwany: String) {
+        require(oczekiwany.matches(Regex("[a-fA-F0-9]{64}"))) {
+            "Brak poprawnego SHA-256"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        plik.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val wynik = digest.digest().joinToString("") {
+            "%02x".format(it.toInt() and 0xff)
+        }
+        require(wynik.equals(oczekiwany, ignoreCase = true)) {
+            "Niezgodna suma SHA-256"
+        }
     }
 
     private fun weryfikujPodpisApk(context: Context, apk: File) {
@@ -364,15 +449,95 @@ object AktualizacjaAplikacji {
         }
     }
 
-    private fun pobierzTekst(url: String, token: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/json")
-            if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+    private fun hostDozwolony(host: String, acceptJson: Boolean): Boolean {
+        val h = host.lowercase()
+        return if (acceptJson) {
+            h == "api.github.com"
+        } else {
+            h == "github.com" ||
+                h == "objects.githubusercontent.com" ||
+                h == "release-assets.githubusercontent.com" ||
+                h.endsWith(".githubusercontent.com")
         }
-        conn.inputStream.bufferedReader().use { return it.readText() }
+    }
+
+    private fun otworzPolaczenie(
+        adres: String,
+        token: String,
+        acceptJson: Boolean
+    ): HttpURLConnection {
+        var aktualny = URL(adres)
+        repeat(6) {
+            require(aktualny.protocol.equals("https", true)) {
+                "Niedozwolony protokół"
+            }
+            val host = aktualny.host.lowercase()
+            require(hostDozwolony(host, acceptJson)) {
+                "Niedozwolony host aktualizacji"
+            }
+            require(aktualny.port == -1 || aktualny.port == 443) {
+                "Niedozwolony port"
+            }
+            val conn = aktualny.openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 120_000
+            if (acceptJson && host == "api.github.com" && token.isNotBlank()) {
+                conn.setRequestProperty("Authorization", "Bearer $token")
+            }
+            if (acceptJson) {
+                conn.setRequestProperty("Accept", "application/json")
+            }
+            val kod = conn.responseCode
+            if (kod in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location")
+                    ?: error("Brak adresu przekierowania")
+                val nastepny = URL(aktualny, location)
+                conn.disconnect()
+                aktualny = nastepny
+            } else {
+                return conn
+            }
+        }
+        error("Przekroczono limit przekierowań")
+    }
+
+    private fun sprawdzHttp(conn: HttpURLConnection) {
+        when (conn.responseCode) {
+            HttpURLConnection.HTTP_OK -> Unit
+            HttpURLConnection.HTTP_UNAUTHORIZED -> {
+                error("GitHub: brak autoryzacji (401)")
+            }
+            HttpURLConnection.HTTP_FORBIDDEN -> {
+                error("GitHub: odmowa dostępu (403)")
+            }
+            HttpURLConnection.HTTP_NOT_FOUND -> {
+                error("Nie znaleziono zasobu aktualizacji (404)")
+            }
+            else -> {
+                error("Błąd połączenia z serwerem aktualizacji")
+            }
+        }
+    }
+
+    private fun pobierzTekst(
+        url: String,
+        token: String
+    ): String {
+        val conn = otworzPolaczenie(
+            adres = url,
+            token = token,
+            acceptJson = true
+        )
+        try {
+            conn.readTimeout = 20_000
+            sprawdzHttp(conn)
+            return conn.inputStream.bufferedReader().use {
+                it.readText()
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun pobierzPlik(
@@ -381,26 +546,55 @@ object AktualizacjaAplikacji {
         token: String,
         postep: (Float) -> Unit
     ) {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 120_000
-            instanceFollowRedirects = true
-            if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-        }
-        val total = conn.contentLengthLong.coerceAtLeast(1L)
-        conn.inputStream.use { wejscie ->
-            FileOutputStream(cel).use { wyjscie ->
-                val buf = ByteArray(64 * 1024)
-                var suma = 0L
-                while (true) {
-                    val n = wejscie.read(buf)
-                    if (n <= 0) break
-                    wyjscie.write(buf, 0, n)
-                    suma += n
-                    postep((suma.toFloat() / total.toFloat()).coerceIn(0.02f, 0.99f))
+        val conn = otworzPolaczenie(
+            adres = url,
+            token = token,
+            acceptJson = false
+        )
+        try {
+            sprawdzHttp(conn)
+            val total = conn.contentLengthLong
+            if (total > MAX_APK_BYTES) {
+                error("APK przekracza limit rozmiaru")
+            }
+            val buf = ByteArray(64 * 1024)
+            var suma = 0L
+            var ostatniPostep = -1
+            var ostatniaAktualizacja = 0L
+            conn.inputStream.use { wejscie ->
+                FileOutputStream(cel).use { wyjscie ->
+                    while (true) {
+                        if (aktywnePobieranie?.isCancelled == true) {
+                            throw CancellationException("Pobieranie anulowane")
+                        }
+                        val n = wejscie.read(buf)
+                        if (n <= 0) break
+                        wyjscie.write(buf, 0, n)
+                        suma += n
+                        if (suma > MAX_APK_BYTES) {
+                            error("APK przekracza limit rozmiaru")
+                        }
+                        if (total <= 0L) continue
+                        val procent = (
+                            suma.toDouble() * 100.0 / total.toDouble()
+                        ).toInt().coerceIn(0, 99)
+                        val teraz = android.os.SystemClock.elapsedRealtime()
+                        if (
+                            procent != ostatniPostep &&
+                            teraz - ostatniaAktualizacja >= 150L
+                        ) {
+                            ostatniPostep = procent
+                            ostatniaAktualizacja = teraz
+                            postep(
+                                (procent / 100f).coerceIn(0.02f, 0.99f)
+                            )
+                        }
+                    }
                 }
             }
+            postep(1f)
+        } finally {
+            conn.disconnect()
         }
-        postep(1f)
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import shopunilever.dominik.pl.ui.theme.AkcentNeon
 import shopunilever.dominik.pl.ui.theme.RamkaKarty
@@ -26,6 +27,7 @@ fun SzkloKarta(
     modifier: Modifier = Modifier,
     zaznaczona: Boolean = false,
     onClick: (() -> Unit)? = null,
+    padding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ramka = remember(zaznaczona) {
@@ -46,7 +48,7 @@ fun SzkloKarta(
             ),
         color = if (zaznaczona) AkcentNeon.copy(alpha = 0.12f) else TloKarty,
         content = {
-            Column(modifier = Modifier.padding(18.dp), content = content)
+            Column(modifier = Modifier.padding(padding), content = content)
         }
     )
 }

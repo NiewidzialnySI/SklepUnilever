@@ -2,6 +2,7 @@ package shopunilever.dominik.pl.ui.pracownik
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,7 +15,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,12 +31,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -37,20 +50,30 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import shopunilever.dominik.pl.ui.theme.NiebieskiGleboki
+import shopunilever.dominik.pl.ui.theme.NiebieskiJasny
+import shopunilever.dominik.pl.ui.theme.NiebieskiMiet
+import shopunilever.dominik.pl.ui.theme.Blad as KolorBlad
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,12 +86,17 @@ import shopunilever.dominik.pl.BuildConfig
 import shopunilever.dominik.pl.dane.PozycjaKoszyka
 import shopunilever.dominik.pl.dane.PreferencjeKonta
 import shopunilever.dominik.pl.dane.PreferencjeKoszykow
+import shopunilever.dominik.pl.dane.PreferencjeMotywuSklepu
 import shopunilever.dominik.pl.dane.PreferencjeOdbiorcy
 import shopunilever.dominik.pl.dane.PreferencjeParowania
+import shopunilever.dominik.pl.dane.SesjaLogowaniaPc
 import shopunilever.dominik.pl.tlo.SerwisTlaNadajnika
+import shopunilever.dominik.pl.firebase.SerwisLogowaniaPc
 import shopunilever.dominik.pl.firebase.SerwisParowania
+import android.webkit.CookieManager
 import shopunilever.dominik.pl.sklep.BusSms
 import shopunilever.dominik.pl.sklep.NasluchSms
+import shopunilever.dominik.pl.sklep.SmsZgodaKoordynator
 import shopunilever.dominik.pl.sklep.SkryptyKoszyka
 import shopunilever.dominik.pl.sklep.SkryptySklepu
 import shopunilever.dominik.pl.sklep.StaleSklepu
@@ -85,6 +113,61 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+/** Kolor tła Magento (--su-bg) — WebView + FOUC przed CIEMNY_MOTYW. */
+private val KOLOR_TLA_SKLEPU = android.graphics.Color.rgb(11, 16, 24)
+private val KOLOR_TLA_SKLEPU_COMPOSE = Color(0xFF0B1018)
+
+private val ORIGINY_SKLEPU_CIEMNE = setOf(
+    "https://sklepfirmowyunilever.pl",
+    "https://www.sklepfirmowyunilever.pl"
+)
+
+/** Cookie + localStorage flaga — Document Start czyta ją zanim Magento namaluje body. */
+private fun zsynchronizujCookieMotywu(ciemny: Boolean) {
+    val cm = CookieManager.getInstance()
+    val v = if (ciemny) "1" else "0"
+    val maxAge = if (ciemny) 31536000 else 0
+    listOf(
+        "https://sklepfirmowyunilever.pl/",
+        "https://www.sklepfirmowyunilever.pl/"
+    ).forEach { origin ->
+        cm.setCookie(origin, "su_ciemny=$v; Path=/; Max-Age=$maxAge; Secure")
+    }
+    cm.flush()
+}
+
+/**
+ * Tło WebView + Document Start anti-FOUC.
+ * Skrypt Document Start sam sprawdza su_ciemny — przy jasnym motywie nic nie maluje.
+ */
+private fun WebView.przygotujTloMotywuSklepu(ciemny: Boolean) {
+    setBackgroundColor(
+        if (ciemny) KOLOR_TLA_SKLEPU else android.graphics.Color.WHITE
+    )
+    zsynchronizujCookieMotywu(ciemny)
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        WebViewCompat.addDocumentStartJavaScript(
+            this,
+            SkryptySklepu.CIEMNY_MOTYW_WCZESNY,
+            ORIGINY_SKLEPU_CIEMNE
+        )
+    }
+}
+
+/** Fallback FOUC: onPageStarted + krótkie retry zanim dojdzie pełny CIEMNY_MOTYW. */
+private fun WebView.wstrzyknijWczesnyCiemnyMotyw(url: String?, wlaczone: Boolean) {
+    if (!wlaczone || !czyDomenaCiemnegoMotywu(url)) return
+    evaluateJavascript(SkryptySklepu.CIEMNY_MOTYW_WCZESNY, null)
+    listOf(16L, 48L, 120L).forEach { ms ->
+        postDelayed({
+            val aktualny = this.url ?: url
+            if (czyDomenaCiemnegoMotywu(aktualny)) {
+                evaluateJavascript(SkryptySklepu.CIEMNY_MOTYW_WCZESNY, null)
+            }
+        }, ms)
+    }
+}
+
 private enum class EtapLogowania {
     LADOWANIE,
     EMAIL,
@@ -94,8 +177,276 @@ private enum class EtapLogowania {
     BLAD
 }
 
+private fun postepEtapuPc(etap: EtapLogowania): Float = when (etap) {
+    EtapLogowania.LADOWANIE -> 0.18f
+    EtapLogowania.EMAIL -> 0.36f
+    EtapLogowania.SMS -> 0.54f
+    EtapLogowania.HASLO -> 0.72f
+    EtapLogowania.GOTOWE -> 0.94f
+    EtapLogowania.BLAD -> 0.2f
+}
+
+@Composable
+private fun PasekPostępuLogowaniaPc(
+    postep: Float,
+    modifier: Modifier = Modifier
+) {
+    val anim by animateFloatAsState(
+        targetValue = postep.coerceIn(0.06f, 1f),
+        animationSpec = tween(durationMillis = 550),
+        label = "pcLoginProgress"
+    )
+    val sheen = rememberInfiniteTransition(label = "pcLoginSheen")
+    val sheenX by sheen.animateFloat(
+        initialValue = -0.4f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pcLoginSheenX"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(NiebieskiMiet.copy(alpha = 0.14f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(anim)
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(NiebieskiGleboki, AkcentNeon, NiebieskiJasny, NiebieskiMiet)
+                    )
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset(x = (sheenX * 220).dp)
+                    .width(56.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.28f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+    }
+}
+
 /** Tag Logcat — filtr: `SklepLogin` */
 private const val TAG_LOGIN = "SklepLogin"
+
+private const val MAX_JS_BRIDGE_CHARS = 131072
+private const val MAX_JS_CART_ITEMS = 200
+private const val MAX_JS_CART_NAME = 300
+private const val MAX_JS_CART_URL = 4096
+private const val MAX_JS_CART_SKU = 160
+private const val MAX_JS_CART_PRICE = 80
+private const val MAX_JS_LOG_MESSAGE = 512
+
+/**
+ * Ciemny motyw wyłącznie na domenie Magento.
+ *
+ * Nie stosować do PayU ani zewnętrznych banków.
+ */
+private fun czyDomenaCiemnegoMotywu(
+    url: String?
+): Boolean {
+    if (url.isNullOrBlank()) return false
+
+    return runCatching {
+        val uri = Uri.parse(url)
+
+        val host = uri.host?.lowercase()
+
+        uri.scheme.equals("https", ignoreCase = true) &&
+            (
+                host == "sklepfirmowyunilever.pl" ||
+                host == "www.sklepfirmowyunilever.pl"
+            )
+    }.getOrDefault(false)
+}
+
+/**
+ * SEC-18: walidacja adresów używanych przez automatyzację koszyka.
+ * Nie stosować do przekierowań PayU i banków.
+ */
+private fun czyBezpiecznyUrlProduktu(adres: String): Boolean {
+    if (adres.isBlank() || adres.length > 4096) return false
+    if (adres != adres.trim()) return false
+    if (adres.any { it.isWhitespace() || it.isISOControl() }) return false
+
+    return try {
+        val uri = Uri.parse(adres)
+        val wzorzec = Uri.parse(StaleSklepu.URL_SKLEPU)
+
+        uri.isHierarchical &&
+            uri.scheme.equals("https", ignoreCase = true) &&
+            uri.host.equals(wzorzec.host, ignoreCase = true) &&
+            uri.port == -1 &&
+            uri.encodedAuthority?.contains('@') != true &&
+            uri.encodedPath.orEmpty().startsWith("/") &&
+            uri.encodedPath.orEmpty().isNotEmpty()
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun czyPoprawnaWiadomoscJs(dane: String): Boolean {
+    if (dane.isBlank() || dane.length > MAX_JS_BRIDGE_CHARS) {
+        return false
+    }
+
+    return try {
+        val obj = JSONObject(dane)
+
+        val typ = obj.opt("type") as? String
+            ?: return false
+
+        fun tekst(
+            pole: String,
+            limit: Int,
+            wymagany: Boolean = false
+        ): Boolean {
+            if (!obj.has(pole)) {
+                return !wymagany
+            }
+
+            val wartosc = obj.opt(pole)
+
+            if (wartosc !is String) {
+                return false
+            }
+
+            return wartosc.length <= limit &&
+                (!wymagany || wartosc.isNotBlank())
+        }
+
+        when (typ) {
+            "LOG" -> {
+                tekst("msg", MAX_JS_LOG_MESSAGE)
+            }
+
+            "DIAG" -> {
+                tekst("blad", 128)
+            }
+
+            "EMAIL_WYNIK" -> {
+                tekst("wynik", 80, true) &&
+                    obj.optString("wynik") in setOf(
+                        "EMAIL_SENT"
+                    )
+            }
+
+            "WYKRYJ" -> {
+                tekst("wynik", 80, true) &&
+                    obj.optString("wynik") in setOf(
+                        "COOKIE_BANNER",
+                        "ACCESS_METHOD_CHOICE",
+                        "EMAIL_FIELD",
+                        "SMS_TOKEN_FIELD",
+                        "PASSWORD_FIELD",
+                        "ALREADY_LOGGED_IN",
+                        "NO_RECOGNIZED_ELEMENTS"
+                    )
+            }
+
+            "SESJA" -> {
+                tekst("wynik", 80, true) &&
+                    obj.optString("wynik") in setOf(
+                        "LOGGED_IN",
+                        "NOT_FOUND",
+                        "NEEDS_LOGIN",
+                        "UNKNOWN"
+                    )
+            }
+
+            "KROK" -> {
+                tekst("krok", 80, true) &&
+                    obj.optString("krok") in setOf(
+                        "ciasteczka",
+                        "wybor",
+                        "email",
+                        "sms",
+                        "haslo"
+                    ) &&
+                    obj.opt("sukces") is Boolean &&
+                    tekst("info", 256)
+            }
+
+            "KOSZYK_DODANO" -> {
+                obj.opt("sukces") is Boolean &&
+                    tekst("info", 256)
+            }
+
+            "KOSZYK_EXPORT" -> {
+                val pozycje = obj.optJSONArray("pozycje")
+                    ?: return false
+
+                if (pozycje.length() > MAX_JS_CART_ITEMS) {
+                    return false
+                }
+
+                for (i in 0 until pozycje.length()) {
+                    val produkt = pozycje.optJSONObject(i)
+                        ?: return false
+
+                    fun poleProduktu(
+                        nazwa: String,
+                        limit: Int
+                    ): Boolean {
+                        if (!produkt.has(nazwa)) {
+                            return true
+                        }
+
+                        val wartosc = produkt.opt(nazwa)
+
+                        return wartosc is String &&
+                            wartosc.length <= limit
+                    }
+
+                    if (
+                        !poleProduktu("nazwa", MAX_JS_CART_NAME) ||
+                        !poleProduktu("sku", MAX_JS_CART_SKU) ||
+                        !poleProduktu("url", MAX_JS_CART_URL) ||
+                        !poleProduktu("cena", MAX_JS_CART_PRICE)
+                    ) {
+                        return false
+                    }
+
+                    if (produkt.has("ilosc")) {
+                        val ilosc = produkt.opt("ilosc")
+
+                        if (
+                            ilosc !is Number ||
+                            ilosc.toDouble() < 1.0 ||
+                            ilosc.toDouble() > 10000.0 ||
+                            ilosc.toDouble() % 1.0 != 0.0
+                        ) {
+                            return false
+                        }
+                    }
+                }
+
+                true
+            }
+
+            else -> false
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
 
 /**
  * Maszyna stanów auto-logowania.
@@ -124,11 +475,43 @@ private class StanLogowaniaSklepu(
     /** Ile razy UNKNOWN na katalogu — po 2. uznaj sesję (logout bywa w DOM ukryty). */
     private val probySesjiUnknown = AtomicInteger(0)
     val smsOdKiedyMs = AtomicLong(0L)
+    /** Cooldown po nieudanym / wczesnym Zaloguj — nie wstrzykuj hasła zanim captcha zdąży wrócić. */
+    private val hasloPonowOdMs = AtomicLong(0L)
     val oczekujeEksportuKoszyka = AtomicBoolean(false)
     private val kolejkaDodawania = ArrayDeque<String>()
     private val dodawanieTrwa = AtomicBoolean(false)
     private val oczekujeDodaniaDoKoszyka = AtomicBoolean(false)
     private val ciasteczkaWstrzykniete = AtomicBoolean(false)
+    private val retryCookies = CopyOnWriteArrayList<Runnable>()
+
+    private fun anulujRetryCookies() {
+        val kopia = retryCookies.toList()
+        retryCookies.clear()
+        kopia.forEach { r ->
+            webView?.removeCallbacks(r)
+            handlerUi.removeCallbacks(r)
+        }
+    }
+
+    private fun uruchomCookiesPoZalogowaniu() {
+        anulujRetryCookies()
+        val opoznienia = longArrayOf(0L, 900L, 2200L, 4500L)
+        opoznienia.forEach { opoznienie ->
+            val r = object : Runnable {
+                override fun run() {
+                    retryCookies.remove(this)
+                    val wv = webView ?: return
+                    if (!zalogowany.get()) return
+                    if (!StaleSklepu.czyUrlSklepu(wv.url)) return
+                    wstrzyknij(SkryptySklepu.MOSTEK)
+                    wstrzyknij(SkryptySklepu.CIASTECZKA)
+                }
+            }
+            retryCookies.add(r)
+            val wv = webView
+            if (wv != null) wv.postDelayed(r, opoznienie) else handlerUi.postDelayed(r, opoznienie)
+        }
+    }
 
     /** false = auto-login (klik/wypełnianie); true = tylko DIAG do Logcat. */
     val trybReczny = false
@@ -141,6 +524,10 @@ private class StanLogowaniaSklepu(
     var oczekujeSms by mutableStateOf(false)
     var kodSms by mutableStateOf("")
     var ukryjNakladke by mutableStateOf(false)
+    /** Logowanie PC w tle — po opublikowaniu payloadu wracamy na Home. */
+    var pcSesjaOpublikowana by mutableStateOf(false)
+    /** Magento WebView: false = jasny (domyślnie), true = ciemny — zapamiętane. */
+    var ciemnyMotyw by mutableStateOf(PreferencjeMotywuSklepu.czyCiemny(kontekstAplikacji))
     var aktualnyUrl by mutableStateOf(StaleSklepu.URL_LOGOWANIA)
         private set
 
@@ -201,6 +588,7 @@ private class StanLogowaniaSklepu(
 
     fun zwolnij() {
         anulujOpoznione()
+        anulujRetryCookies()
         zakresTla.cancel()
         val wv = webView
         webView = null
@@ -213,7 +601,30 @@ private class StanLogowaniaSklepu(
     }
 
     fun odswiez() {
+        hasloPonowOdMs.set(0L)
         webView?.reload()
+    }
+
+    /** Przełącz jasny ↔ ciemny Magento; zapamiętaj; bez białego flasha przy ciemnym. */
+    fun przelaczMotyw() {
+        val nowy = !ciemnyMotyw
+        ciemnyMotyw = nowy
+        PreferencjeMotywuSklepu.ustawCiemny(kontekstAplikacji, nowy)
+        zsynchronizujCookieMotywu(nowy)
+        val wv = webView
+        wv?.setBackgroundColor(
+            if (nowy) KOLOR_TLA_SKLEPU else android.graphics.Color.WHITE
+        )
+        if (!StaleSklepu.czyUrlSklepu(wv?.url ?: aktualnyUrl)) return
+        if (nowy) {
+            wstrzyknij(SkryptySklepu.skryptUstawFlageCiemnego(true))
+            wstrzyknij(SkryptySklepu.CIEMNY_MOTYW)
+            wstrzyknij(SkryptySklepu.UKRYJ_BANERY_PROMO)
+        } else {
+            wstrzyknij(SkryptySklepu.JASNY_MOTYW)
+            hasloPonowOdMs.set(0L)
+            wv?.reload()
+        }
     }
 
     /** Wstecz w obrębie sklepu / bramki płatności — nigdy nie zamyka ekranu. */
@@ -285,7 +696,7 @@ private class StanLogowaniaSklepu(
             return
         }
         val urlki = pozycje.map { it.url.trim() }
-            .filter { it.isNotBlank() }
+            .filter(::czyBezpiecznyUrlProduktu)
             .distinct()
         if (urlki.isEmpty()) {
             toast("Brak linków produktów — nie da się dodać automatycznie")
@@ -329,13 +740,18 @@ private class StanLogowaniaSklepu(
             wv.loadUrl(SkryptyKoszyka.URL_KOSZYKA)
             return
         }
+        if (!czyBezpiecznyUrlProduktu(url)) {
+            pominięteProdukty.add("Nieprawidłowy adres produktu")
+            nastepnyProduktZKolejki()
+            return
+        }
         aktualnyProduktUrl = url
         oczekujeDodaniaDoKoszyka.set(true)
         // Klik dopiero po onPageFinished + retry w JS (nie na ślepo po 1,4 s)
         wv.loadUrl(url)
         val awaria = Runnable {
             if (oczekujeDodaniaDoKoszyka.compareAndSet(true, false)) {
-                Log.w(TAG_LOGIN, "Timeout dodawania do koszyka: $url")
+                Log.w(TAG_LOGIN, "Timeout dodawania produktu do koszyka")
                 nastepnyProduktZKolejki()
             }
         }
@@ -357,7 +773,7 @@ private class StanLogowaniaSklepu(
             return
         }
         if (!skryptDodawaniaWstrzykniety.compareAndSet(false, true)) return
-        Log.i(TAG_LOGIN, "Wstrzykuję Dodaj do koszyka po załadowaniu: $u")
+        Log.i(TAG_LOGIN, "Wstrzykuję skrypt dodawania produktu")
         wstrzyknij(SkryptySklepu.MOSTEK)
         // Reset flagi z poprzedniego produktu (ten sam WebView / window)
         wstrzyknij("window.__sklepikDodajeTeraz = false; true;")
@@ -376,6 +792,51 @@ private class StanLogowaniaSklepu(
         webView?.postDelayed({ nastepnyProduktZKolejki() }, 1200L)
     }
 
+    private fun synchroPcMirror() {
+        val sid = SesjaLogowaniaPc.aktywnaSessionId ?: return
+        val etapNazwa = etap.name
+        val statusTekst = status
+        val sms = oczekujeSms
+        val ctx = kontekstAplikacji
+        zakresTla.launch {
+            runCatching {
+                SerwisLogowaniaPc.aktualizujMirror(ctx, sid, etapNazwa, statusTekst, sms)
+            }
+        }
+    }
+
+    private fun publikujCookiesPcJesliTrzeba() {
+        val sid = SesjaLogowaniaPc.aktywnaSessionId ?: return
+        val klucz = SesjaLogowaniaPc.kluczAes
+        if (klucz == null) {
+            status = "Zeskanuj QR z ekranu PC (brak klucza #k)…"
+            synchroPcMirror()
+            return
+        }
+        val cookies = CookieManager.getInstance()
+            .getCookie(StaleSklepu.URL_GLOWNA)
+            .orEmpty()
+        if (cookies.isBlank()) {
+            synchroPcMirror()
+            return
+        }
+        val ctx = kontekstAplikacji
+        zakresTla.launch {
+            runCatching {
+                SerwisLogowaniaPc.opublikujCookies(ctx, sid, cookies, klucz)
+            }.onSuccess {
+                Log.i(TAG_LOGIN, "PC cookies AES opublikowane")
+                SesjaLogowaniaPc.wyczyść()
+                Handler(Looper.getMainLooper()).post {
+                    pcSesjaOpublikowana = true
+                    status = "Wysłano na PC — wracam…"
+                }
+            }.onFailure {
+                Log.w(TAG_LOGIN, "PC publish: ${it.javaClass.simpleName}")
+            }
+        }
+    }
+
     fun poZalogowaniu() {
         if (!zalogowany.compareAndSet(false, true)) return
         anulujOpoznione()
@@ -384,6 +845,7 @@ private class StanLogowaniaSklepu(
         etap = EtapLogowania.GOTOWE
         status = "Zalogowano"
         ukryjNakladke = true
+        publikujCookiesPcJesliTrzeba()
         // Nie pchamy na /market (404). Zostaw aktualną stronę albo wejdź na root sklepu.
         val teraz = aktualnyUrl.lowercase()
         if (StaleSklepu.czyPodejrzany404(teraz) ||
@@ -391,6 +853,17 @@ private class StanLogowaniaSklepu(
             StaleSklepu.czyStronaHasla(teraz)
         ) {
             wstrzyknij(SkryptySklepu.skryptPrzekieruj(StaleSklepu.URL_GLOWNA))
+        } else {
+            uruchomCookiesPoZalogowaniu()
+        }
+        // Po świeżej sesji Magento — odśwież snapshot NOWOŚCI (bez SMS w Workera).
+        runCatching {
+            shopunilever.dominik.pl.nowosci.NowosciHarmonogram.zaplanujJesliMozna(
+                kontekstAplikacji
+            )
+            shopunilever.dominik.pl.nowosci.NowosciHarmonogram.odswiezTeraz(
+                kontekstAplikacji
+            )
         }
     }
 
@@ -410,12 +883,15 @@ private class StanLogowaniaSklepu(
         oczekujeSms = false
         smsOdKiedyMs.set(0L)
         // Flagi JS z poprzedniej próby (ten sam WebView)
+        hasloPonowOdMs.set(0L)
         wstrzyknij(
             """
             window.__sklepikEmailWyslany = false;
             window.__sklepikEmailWTrakcie = false;
             window.__sklepikSmsWyslany = false;
             window.__sklepikSmsWTrakcie = false;
+            window.isProcessingLogin = false;
+            window.__sklepikHasloTs = 0;
             true;
             """.trimIndent()
         )
@@ -423,7 +899,7 @@ private class StanLogowaniaSklepu(
 
     fun wstrzyknijEmail() {
         if (trybReczny) {
-            Log.i(TAG_LOGIN, "POMINIĘTO wstrzyknijEmail (trybReczny) url=$aktualnyUrl")
+            Log.i(TAG_LOGIN, "POMINIĘTO wstrzyknijEmail (trybReczny)")
             return
         }
         if (emailWyslany.get() || !emailWstrzykniety.compareAndSet(false, true)) return
@@ -435,7 +911,17 @@ private class StanLogowaniaSklepu(
 
     fun wstrzyknijHaslo() {
         if (trybReczny) {
-            Log.i(TAG_LOGIN, "POMINIĘTO wstrzyknijHaslo (trybReczny) url=$aktualnyUrl")
+            Log.i(TAG_LOGIN, "POMINIĘTO wstrzyknijHaslo (trybReczny)")
+            return
+        }
+        val ponowOd = hasloPonowOdMs.get()
+        if (ponowOd > 0L && System.currentTimeMillis() < ponowOd) {
+            val zostalo = ponowOd - System.currentTimeMillis()
+            Log.i(TAG_LOGIN, "POMINIĘTO wstrzyknijHaslo (cooldown ${zostalo}ms — czekam na captcha)")
+            status = "Czekam aż załaduje się captcha…"
+            opoznij(zostalo.coerceIn(400L, 4000L)) {
+                if (!zalogowany.get() && !hasloWstrzykniete.get()) wstrzyknijHaslo()
+            }
             return
         }
         if (!hasloWstrzykniete.compareAndSet(false, true)) return
@@ -443,7 +929,7 @@ private class StanLogowaniaSklepu(
         emailWyslany.set(true)
         smsWstrzykniety.set(true)
         etap = EtapLogowania.HASLO
-        status = "Wpisuję hasło…"
+        status = "Wpisuję hasło — potem czekam na captcha…"
         wstrzyknij(SkryptySklepu.skryptWypelnijHaslo(haslo, email))
     }
 
@@ -453,7 +939,7 @@ private class StanLogowaniaSklepu(
         emailWyslany.set(true)
         smsWstrzykniety.set(true)
         if (trybReczny) {
-            Log.i(TAG_LOGIN, "POMINIĘTO naStronieHaslaWymusz (trybReczny) url=$url")
+            Log.i(TAG_LOGIN, "POMINIĘTO naStronieHaslaWymusz (trybReczny)")
             return
         }
         if (haslo.isBlank()) {
@@ -486,19 +972,25 @@ private class StanLogowaniaSklepu(
         }
         oczekujeSms = true
         etap = EtapLogowania.SMS
-        status = "Odczytuję kod z SMS — wpisze się sam…"
+        status = when {
+            NasluchSms.czyMaUprawnieniaOdbioru(kontekstAplikacji) ->
+                "Odczytuję kod z SMS — wpisze się sam…"
+            !BuildConfig.FEATURE_SMS_INBOX ->
+                "Gdy przyjdzie SMS — potwierdź podgląd albo wpisz kod…"
+            else ->
+                "Tryb ograniczony — wpisz kod z SMS ręcznie…"
+        }
     }
 
     fun naKodSms(kod: String, otrzymanoMs: Long = System.currentTimeMillis()) {
         if (kod.length < 4 || zalogowany.get()) return
         val od = smsOdKiedyMs.get()
         if (od > 0L && otrzymanoMs < od) {
-            Log.i(TAG_LOGIN, "POMINIĘTO stary kod SMS (otrzymano=$otrzymanoMs od=$od)")
+            Log.i(TAG_LOGIN, "POMINIĘTO stary kod SMS")
             return
         }
         if (trybReczny) {
-            Log.i(TAG_LOGIN, "POMINIĘTO naKodSms (trybReczny) kodLen=${kod.length} url=$aktualnyUrl")
-            // Relay do pary nadal OK — sam kod, bez auto-wpisywania w WebView
+            Log.i(TAG_LOGIN, "POMINIĘTO naKodSms (trybReczny)")
             if (PreferencjeParowania.czyAktywne(kontekstAplikacji)) {
                 zakresTla.launch {
                     runCatching {
@@ -509,14 +1001,13 @@ private class StanLogowaniaSklepu(
             return
         }
         if (!smsWstrzykniety.compareAndSet(false, true)) {
-            Log.i(TAG_LOGIN, "POMINIĘTO naKodSms (już wstrzyknięty) kodLen=${kod.length}")
+            Log.i(TAG_LOGIN, "POMINIĘTO naKodSms (już wstrzyknięty)")
             return
         }
         kodSms = kod
         oczekujeSms = false
         status = "Wpisuję kod SMS — czekam na captcha…"
         wstrzyknij(SkryptySklepu.skryptWypelnijSms(kod))
-        // Bezpieczny relay do sparowanych urządzeń (tylko kod, bez treści SMS)
         if (PreferencjeParowania.czyAktywne(kontekstAplikacji)) {
             zakresTla.launch {
                 runCatching {
@@ -528,11 +1019,37 @@ private class StanLogowaniaSklepu(
 
     /** Po załadowaniu: cookies + diagnostyka; auto-akcje tylko gdy !trybReczny. */
     fun poZaladowaniuStrony(url: String?) {
-        Log.i(TAG_LOGIN, "onPageFinished url=$url trybReczny=$trybReczny")
+        Log.i(TAG_LOGIN, "onPageFinished trybReczny=$trybReczny")
         anulujOpoznione()
         ustawUrl(url)
+
+        // PERF-02 / SEC: nie wstrzykuj skryptów Magento poza domeną sklepu (PayU/banki)
+        if (!StaleSklepu.czyUrlSklepu(url)) {
+            return
+        }
+
         wstrzyknij(SkryptySklepu.MOSTEK)
         wstrzyknij(SkryptySklepu.RESPONSYWNOSC)
+
+        // FEAT_SKLEP_DARK_V1 — tylko gdy użytkownik włączył ciemny (domyślnie jasny).
+        // Retry poza opoznij() — to pomija zadania gdy zalogowany+GOTOWE,
+        // a Magento (NineBits) i tak dokłada białe CSS menu po loadzie.
+        if (ciemnyMotyw && czyDomenaCiemnegoMotywu(url)) {
+            wstrzyknij(SkryptySklepu.skryptUstawFlageCiemnego(true))
+            wstrzyknij(SkryptySklepu.CIEMNY_MOTYW)
+            wstrzyknij(SkryptySklepu.UKRYJ_BANERY_PROMO)
+            val wvMotyw = webView
+            listOf(400L, 1200L, 2800L, 5200L, 9000L).forEach { ms ->
+                wvMotyw?.postDelayed(
+                    {
+                        if (!ciemnyMotyw) return@postDelayed
+                        wstrzyknij(SkryptySklepu.CIEMNY_MOTYW)
+                        wstrzyknij(SkryptySklepu.UKRYJ_BANERY_PROMO)
+                    },
+                    ms
+                )
+            }
+        }
 
         // Auto-dodawanie z zapisanych koszyków — zawsze po pełnym load, nie na timerze
         sprobujDodacPoZaladowaniuStrony(url)
@@ -540,7 +1057,9 @@ private class StanLogowaniaSklepu(
         if (zalogowany.get()) {
             ukryjNakladke = true
             etap = EtapLogowania.GOTOWE
-            // Po zalogowaniu: bez CIASTECZKA/SESJA/WYKRYJ/DIAG
+            publikujCookiesPcJesliTrzeba()
+            // Po zalogowaniu nie skanuj formularzy — nadal Meetanshi/Amasty
+            uruchomCookiesPoZalogowaniu()
             return
         }
 
@@ -556,11 +1075,24 @@ private class StanLogowaniaSklepu(
             else -> "Sprawdzam, czy jesteś już zalogowany…"
         }
 
+        var diagnostykaWykonana = false
+
         fun skanDiagnostyczny(zDiag: Boolean = diagWlaczone) {
             if (zalogowany.get()) return
+
+            val wv = webView ?: return
+
+            if (!StaleSklepu.czyUrlSklepu(wv.url)) {
+                return
+            }
+
             wstrzyknij(SkryptySklepu.SESJA)
             wstrzyknij(SkryptySklepu.WYKRYJ)
-            if (zDiag) wstrzyknij(SkryptySklepu.DIAG_STRONY)
+
+            if (zDiag && !diagnostykaWykonana) {
+                diagnostykaWykonana = true
+                wstrzyknij(SkryptySklepu.DIAG_STRONY)
+            }
         }
 
         if (trybReczny) {
@@ -573,15 +1105,19 @@ private class StanLogowaniaSklepu(
             bylNaSmsLubHasle.set(true)
         }
 
-        // Po SMS od razu celuj w hasło — nie czekaj na fałszywe LOGGED_IN z headera Magento
+        // Po SMS celuj w hasło, ale daj reCAPTCHA czas na iframe/badge (nie 400ms)
         if (StaleSklepu.czyStronaHasla(u)) {
-            status = "Strona hasła — przygotowuję logowanie…"
+            status = "Strona hasła — czekam na formularz i captcha…"
             emailWyslany.set(true)
             smsWstrzykniety.set(true)
-            opoznij(400L) {
+            // Reset flagi dopiero tu (po load), nie w onPageStarted — unika pętli przed captcha
+            if (!zalogowany.get()) {
+                hasloWstrzykniete.set(false)
+            }
+            opoznij(1800L) {
                 if (!zalogowany.get() && !hasloWstrzykniete.get()) naStronieHaslaWymusz(aktualnyUrlRef.get())
             }
-            opoznij(1600L) {
+            opoznij(3500L) {
                 if (!zalogowany.get() && !hasloWstrzykniete.get()) naStronieHaslaWymusz(aktualnyUrlRef.get())
             }
             return
@@ -654,7 +1190,7 @@ private class StanLogowaniaSklepu(
                 }
 
                 "LOG" -> {
-                    Log.d(TAG_LOGIN, "JS: ${obj.optString("msg")}")
+                    Log.d(TAG_LOGIN, "JS: zdarzenie diagnostyczne")
                 }
             }
         } catch (_: Exception) {
@@ -668,7 +1204,9 @@ private class StanLogowaniaSklepu(
             val typ = obj.optString("type")
             when (typ) {
                 "DIAG" -> {
-                    if (diagWlaczone) Log.i(TAG_LOGIN, "DIAG ${obj.toString(2)}")
+                    if (diagWlaczone) {
+                        Log.i(TAG_LOGIN, "DIAG: odebrano diagnostykę DOM")
+                    }
                     return
                 }
                 "EMAIL_WYNIK" -> {
@@ -685,7 +1223,10 @@ private class StanLogowaniaSklepu(
 
                 "WYKRYJ" -> {
                     val wynik = obj.optString("wynik")
-                    Log.i(TAG_LOGIN, "WYKRYJ=$wynik url=$aktualnyUrl etap=$etap trybReczny=$trybReczny")
+                    Log.i(
+                        TAG_LOGIN,
+                        "WYKRYJ=$wynik etap=$etap trybReczny=$trybReczny"
+                    )
                     if (trybReczny) {
                         // Tylko obserwacja — cookies nadal zamykamy, reszty nie ruszamy
                         if (wynik == "COOKIE_BANNER") {
@@ -823,7 +1364,10 @@ private class StanLogowaniaSklepu(
 
                 "SESJA" -> {
                     val wynik = obj.optString("wynik")
-                    Log.i(TAG_LOGIN, "SESJA=$wynik url=$aktualnyUrl trybReczny=$trybReczny")
+                    Log.i(
+                        TAG_LOGIN,
+                        "SESJA=$wynik trybReczny=$trybReczny"
+                    )
                     if (trybReczny) return
                     when (wynik) {
                     "LOGGED_IN" -> {
@@ -891,7 +1435,45 @@ private class StanLogowaniaSklepu(
                     val krok = obj.optString("krok")
                     val sukces = obj.optBoolean("sukces", true)
                     val info = obj.optString("info")
-                    Log.i(TAG_LOGIN, "KROK krok=$krok sukces=$sukces info=$info")
+                    if (krok == "haslo" && info == "LOGIN_DIAG") {
+                        val diag = obj.optJSONObject("diag")
+                        if (diag != null) {
+                            Log.i(
+                                TAG_LOGIN,
+                                "LOGIN_DIAG " +
+                                    "buttonExists=${diag.optBoolean("buttonExists")} " +
+                                    "buttonDisabled=${diag.optBoolean("buttonDisabled")} " +
+                                    "ariaDisabled=${diag.optBoolean("buttonAriaDisabled")} " +
+                                    "classDisabled=${diag.optBoolean("buttonClassDisabled")} " +
+                                    "formExists=${diag.optBoolean("formExists")} " +
+                                    "passwordFieldExists=${diag.optBoolean("passwordFieldExists")} " +
+                                    "passwordFieldDisabled=${diag.optBoolean("passwordFieldDisabled")} " +
+                                    "captchaElementExists=${diag.optBoolean("captchaElementExists")} " +
+                                    "captchaTokenPresent=${diag.optBoolean("captchaTokenPresent")}"
+                            )
+                        }
+                        return
+                    }
+                    val bezpieczneInfo = setOf(
+                        "HASLO_WPISANE",
+                        "EMAIL_LOGIN_WPISANY",
+                        "CHECKBOX_ZAZNACZONY",
+                        "CAPTCHA_GOTOWA_CZEKAM",
+                        "CAPTCHA_TIMEOUT_KLIK",
+                        "PRZYCISK_ZALOGUJ",
+                        "HASLO_WYSLANE",
+                        "LOGIN_CLICK_DISPATCHED",
+                        "LOGIN_CLICK_FAILED",
+                        "LOGIN_BUTTON_NOT_READY",
+                        "LOGIN_BUTTON_DISABLED_TIMEOUT",
+                        "LOGIN_DIAG",
+                        "LOGIN_DIAG_FAILED",
+                        "PASS_FIELD_NOT_FOUND",
+                        "PASSWORD_VALUE_NOT_SET",
+                        "SEND2_NOT_FOUND"
+                    )
+                    val infoLog = info.takeIf { it in bezpieczneInfo } ?: "OTHER"
+                    Log.i(TAG_LOGIN, "KROK krok=$krok sukces=$sukces info=$infoLog")
                     if (trybReczny) return
                     if (!sukces) {
                         if (info in setOf(
@@ -918,8 +1500,41 @@ private class StanLogowaniaSklepu(
                             return
                         }
                         etap = EtapLogowania.BLAD
-                        blad = info.ifBlank { "Błąd kroku: $krok" }
-                        status = "Nie udało się dokończyć logowania"
+                        blad = when (info) {
+                            "LOGIN_BUTTON_DISABLED_TIMEOUT",
+                            "EMAIL_CAPTCHA_TIMEOUT",
+                            "SMS_CAPTCHA_TIMEOUT" ->
+                                "Captcha nie zdążyła się załadować. Odśwież stronę i spróbuj ponownie."
+                            "LOGIN_BUTTON_NOT_READY" ->
+                                "Formularz logowania nie był gotowy. Odśwież stronę i spróbuj ponownie."
+                            "LOGIN_CLICK_FAILED" ->
+                                "Nie udało się nacisnąć przycisku Zaloguj się."
+                            "PASSWORD_VALUE_NOT_SET" ->
+                                "Nie udało się wpisać hasła do formularza."
+                            else ->
+                                "Nie udało się dokończyć logowania."
+                        }
+                        status = "Czekam na captcha przed ponowieniem…"
+                        if (info in setOf(
+                                "LOGIN_BUTTON_DISABLED_TIMEOUT",
+                                "LOGIN_BUTTON_NOT_READY",
+                                "LOGIN_CLICK_FAILED",
+                                "PASSWORD_VALUE_NOT_SET",
+                                "EMAIL_CAPTCHA_TIMEOUT",
+                                "SMS_CAPTCHA_TIMEOUT"
+                            )
+                        ) {
+                            // 2.5s cooldown — Magento po błędzie odświeża DOM zanim captcha wróci
+                            hasloPonowOdMs.set(System.currentTimeMillis() + 2500L)
+                            hasloWstrzykniete.set(false)
+                            if (info == "SMS_CAPTCHA_TIMEOUT") {
+                                smsWstrzykniety.set(false)
+                            }
+                            if (info == "EMAIL_CAPTCHA_TIMEOUT") {
+                                emailWstrzykniety.set(false)
+                                emailWyslany.set(false)
+                            }
+                        }
                     } else when (krok) {
                         "ciasteczka" -> {
                             if (info.contains("PRZEJDZ") || info.contains("TEKST:przejd")) {
@@ -965,6 +1580,9 @@ private class StanLogowaniaSklepu(
 fun EkranWebViewSklepu(
     onZamknij: () -> Unit,
     trybOdbiorcy: Boolean = false,
+    /** Ukryty WebView + ekran „Logowanie na PC” → Home po publish cookies. */
+    trybLogowaniaPc: Boolean = false,
+    onSesjaPcOpublikowana: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val kontekst = LocalContext.current
@@ -982,26 +1600,35 @@ fun EkranWebViewSklepu(
         }
     }
 
-    // Pracownik: FGS działa tylko przy ≥1 odbiorcy → wtedy BusSms.
-    // Bez FGS: lokalny NasluchSms na czas oczekiwania SMS. Rodzina: Firebase relay.
-    DisposableEffect(stan.oczekujeSms, trybOdbiorcy) {
+    // PERF-06: start/stop FGS w trakcie oczekiwania → przełącz źródło kodu bez utraty SMS.
+    val fgsDziala by SerwisTlaNadajnika.stanDzialania.collectAsState()
+
+    // Pracownik: FGS → BusSms. Bez FGS: sideload=NasluchSms, play=SMS User Consent. Rodzina: Firebase.
+    DisposableEffect(stan.oczekujeSms, trybOdbiorcy, fgsDziala) {
         if (!stan.oczekujeSms || trybOdbiorcy) {
             return@DisposableEffect onDispose { }
         }
-        if (SerwisTlaNadajnika.dziala) {
+        if (fgsDziala) {
             return@DisposableEffect onDispose { }
         }
         val od = stan.smsOdKiedyMs.get().takeIf { it > 0L } ?: System.currentTimeMillis()
-        val nasluch = NasluchSms(
-            kontekst = kontekst.applicationContext,
-            odKiedyMs = od,
-            onKod = { kod, otrzymanoMs -> stan.naKodSms(kod, otrzymanoMs) }
-        )
-        nasluch.start()
-        onDispose { nasluch.stop() }
+        if (BuildConfig.FEATURE_SMS_INBOX) {
+            val nasluch = NasluchSms(
+                kontekst = kontekst.applicationContext,
+                odKiedyMs = od,
+                onKod = { kod, otrzymanoMs -> stan.naKodSms(kod, otrzymanoMs) }
+            )
+            nasluch.start()
+            onDispose { nasluch.stop() }
+        } else {
+            SmsZgodaKoordynator.start(od) { kod, otrzymanoMs ->
+                stan.naKodSms(kod, otrzymanoMs)
+            }
+            onDispose { SmsZgodaKoordynator.stop() }
+        }
     }
 
-    LaunchedEffect(stan.oczekujeSms, trybOdbiorcy) {
+    LaunchedEffect(stan.oczekujeSms, trybOdbiorcy, fgsDziala) {
         if (!stan.oczekujeSms) return@LaunchedEffect
         val od = stan.smsOdKiedyMs.get().takeIf { it > 0L } ?: System.currentTimeMillis()
         if (trybOdbiorcy) {
@@ -1012,7 +1639,7 @@ fun EkranWebViewSklepu(
             SerwisParowania.obserwujKodSms(kontekst, odKiedyMs = od).collectLatest { kod ->
                 stan.naKodSms(kod)
             }
-        } else if (SerwisTlaNadajnika.dziala) {
+        } else if (fgsDziala) {
             BusSms.kody.collectLatest { odebrany ->
                 stan.naKodSms(odebrany.kod, odebrany.otrzymanoMs)
             }
@@ -1023,7 +1650,18 @@ fun EkranWebViewSklepu(
         onDispose { stan.zwolnij() }
     }
 
+    LaunchedEffect(stan.pcSesjaOpublikowana, trybLogowaniaPc) {
+        if (trybLogowaniaPc && stan.pcSesjaOpublikowana) {
+            onSesjaPcOpublikowana()
+        }
+    }
+
     BackHandler {
+        if (trybLogowaniaPc) {
+            SesjaLogowaniaPc.wyczyść()
+            onZamknij()
+            return@BackHandler
+        }
         val wv = stan.webView
         when {
             wv != null && wv.canGoBack() -> stan.obsluzWstecz()
@@ -1038,6 +1676,135 @@ fun EkranWebViewSklepu(
             .fillMaxSize()
             .background(TloAmoled)
     ) {
+    if (trybLogowaniaPc) {
+        // WebView niewidoczny (alpha 0) — Magento loguje w tle, UI tylko status PC
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0f)
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        przygotujTloMotywuSklepu(stan.ciemnyMotyw)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webChromeClient = WebChromeClient()
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onWiadomosc(dane: String) {
+                                    if (!czyPoprawnaWiadomoscJs(dane)) return
+                                    post {
+                                        if (stan.webView === this@apply) {
+                                            stan.obsluzWiadomosc(dane)
+                                        }
+                                    }
+                                }
+                            },
+                            "AndroidBridge"
+                        )
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                view?.wstrzyknijWczesnyCiemnyMotyw(url, stan.ciemnyMotyw)
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                val u = url?.lowercase().orEmpty()
+                                if (stan.hasloWstrzykniete.get() &&
+                                    StaleSklepu.czyUrlSklepu(u) &&
+                                    !u.contains("access") &&
+                                    !u.contains("login")
+                                ) {
+                                    stan.poZalogowaniu()
+                                }
+                                stan.poZaladowaniuStrony(url)
+                            }
+                        }
+                        stan.webView = this
+                        loadUrl(StaleSklepu.URL_GLOWNA)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                update = { stan.webView = it }
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 36.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (stan.etap != EtapLogowania.BLAD) {
+                PasekPostępuLogowaniaPc(
+                    postep = postepEtapuPc(stan.etap),
+                    modifier = Modifier.width(260.dp)
+                )
+            }
+            stan.blad?.let {
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = it,
+                    color = KolorBlad,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (stan.oczekujeSms) {
+                Spacer(modifier = Modifier.height(20.dp))
+                OutlinedTextField(
+                    value = stan.kodSms,
+                    onValueChange = { nowy ->
+                        stan.kodSms = nowy.filter { c -> c.isDigit() }.take(8)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Kod SMS") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AkcentNeon,
+                        unfocusedBorderColor = TekstDrugi.copy(alpha = 0.35f),
+                        focusedTextColor = TekstGlowny,
+                        unfocusedTextColor = TekstGlowny,
+                        cursorColor = AkcentNeon
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                TextButton(
+                    onClick = {
+                        if (stan.kodSms.length >= 4) {
+                            stan.smsWstrzykniety.set(false)
+                            stan.naKodSms(stan.kodSms, System.currentTimeMillis())
+                        }
+                    }
+                ) {
+                    Text("Wyślij kod", color = AkcentNeon, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(modifier = Modifier.height(28.dp))
+            TextButton(
+                onClick = {
+                    SesjaLogowaniaPc.wyczyść()
+                    onZamknij()
+                }
+            ) {
+                Text("Anuluj", color = TekstDrugi)
+            }
+        }
+        return@Box
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Pasek pod status/wycięciem — spycha WebView w dół
         Row(
@@ -1079,6 +1846,17 @@ fun EkranWebViewSklepu(
                 maxLines = 1
             )
             PrzyciskAnimowanySklepu(
+                ikona = if (stan.ciemnyMotyw) {
+                    Icons.Rounded.LightMode
+                } else {
+                    Icons.Rounded.DarkMode
+                },
+                opis = if (stan.ciemnyMotyw) "Jasny motyw" else "Ciemny motyw",
+                kolor = AkcentNeon,
+                animacja = AnimacjaPrzyciskuSklepu.PULSE,
+                onClick = { stan.przelaczMotyw() }
+            )
+            PrzyciskAnimowanySklepu(
                 ikona = Icons.Rounded.Refresh,
                 opis = "Odśwież",
                 kolor = AkcentNeon,
@@ -1087,7 +1865,14 @@ fun EkranWebViewSklepu(
             )
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(
+                    if (stan.ciemnyMotyw) KOLOR_TLA_SKLEPU_COMPOSE else Color.White
+                )
+        ) {
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
@@ -1095,8 +1880,19 @@ fun EkranWebViewSklepu(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
+
+                        // Tło + Document Start anti-FOUC (skrypt sam sprawdza su_ciemny).
+                        przygotujTloMotywuSklepu(stan.ciemnyMotyw)
+
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        // SEC-08: brak dostępu strony do lokalnych plików Androida.
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        @Suppress("DEPRECATION")
+                        settings.allowFileAccessFromFileURLs = false
+                        @Suppress("DEPRECATION")
+                        settings.allowUniversalAccessFromFileURLs = false
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.setSupportZoom(true)
@@ -1104,7 +1900,8 @@ fun EkranWebViewSklepu(
                         settings.displayZoomControls = false
                         settings.textZoom = 100
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        // SEC-08: strona HTTPS nie może ładować zasobów HTTP.
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         @Suppress("DEPRECATION")
                         settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
                         settings.mediaPlaybackRequiresUserGesture = true
@@ -1115,7 +1912,14 @@ fun EkranWebViewSklepu(
                             object {
                                 @JavascriptInterface
                                 fun onWiadomosc(dane: String) {
-                                    post { stan.obsluzWiadomosc(dane) }
+                                    if (!czyPoprawnaWiadomoscJs(dane)) {
+                                        return
+                                    }
+                                    post {
+                                        if (stan.webView === this@apply) {
+                                            stan.obsluzWiadomosc(dane)
+                                        }
+                                    }
                                 }
                             },
                             "AndroidBridge"
@@ -1146,7 +1950,11 @@ fun EkranWebViewSklepu(
                             }
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                if (!url.isNullOrBlank()) stan.ustawUrl(url)
+                                if (!url.isNullOrBlank()) {
+                                    stan.ustawUrl(url)
+                                    // Nie resetuj hasloWstrzykniete tutaj — za wcześnie vs captcha.
+                                    // Reset + wstrzyknięcie dopiero w onPageFinished (po ~1.8s).
+                                }
                                 if (!stan.zalogowany.get() &&
                                     stan.etap != EtapLogowania.SMS &&
                                     stan.etap != EtapLogowania.HASLO
@@ -1157,7 +1965,15 @@ fun EkranWebViewSklepu(
                                 // Mostek JS tylko na domenie sklepu (nie na PayU)
                                 if (StaleSklepu.czyUrlSklepu(url)) {
                                     view?.evaluateJavascript(SkryptySklepu.MOSTEK, null)
+                                    if (stan.ciemnyMotyw) {
+                                        view?.evaluateJavascript(
+                                            SkryptySklepu.skryptUstawFlageCiemnego(true),
+                                            null
+                                        )
+                                    }
                                 }
+                                // FOUC: wczesny ciemny paint tylko przy włączonym ciemnym
+                                view?.wstrzyknijWczesnyCiemnyMotyw(url, stan.ciemnyMotyw)
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
@@ -1228,10 +2044,15 @@ fun EkranWebViewSklepu(
                         if (stan.oczekujeSms) {
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = if (trybOdbiorcy) {
-                                    "Czekam na kod z telefonu pracownika. Awaryjnie wpisz poniżej:"
-                                } else {
-                                    "Kod z SMS wpisze się automatycznie. Awaryjnie wpisz poniżej:"
+                                text = when {
+                                    trybOdbiorcy ->
+                                        "Czekam na kod z telefonu pracownika. Awaryjnie wpisz poniżej:"
+                                    NasluchSms.czyMaUprawnieniaOdbioru(kontekst) ->
+                                        "Kod z SMS wpisze się automatycznie. Awaryjnie wpisz poniżej:"
+                                    !BuildConfig.FEATURE_SMS_INBOX ->
+                                        "Po SMS pojawi się prośba o podgląd wiadomości — albo wpisz kod poniżej:"
+                                    else ->
+                                        "Tryb ograniczony (brak uprawnień SMS) — wpisz kod z SMS poniżej:"
                                 },
                                 color = TekstDrugi,
                                 fontSize = 12.sp

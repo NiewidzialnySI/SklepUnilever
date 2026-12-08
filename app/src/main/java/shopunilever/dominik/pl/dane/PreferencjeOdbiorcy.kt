@@ -44,6 +44,12 @@ object PreferencjeOdbiorcy {
         prefs(context).edit { putString(K_STATUS, status) }
     }
 
+    /** Po przejęciu kodu na nowy telefon — rodzina aktualizuje UID nadajnika. */
+    fun ustawUidNadajnika(context: Context, uidNadajnika: String) {
+        if (uidNadajnika.isBlank()) return
+        prefs(context).edit { putString(K_TX, uidNadajnika) }
+    }
+
     fun wyczysc(context: Context) {
         prefs(context).edit { clear() }
     }

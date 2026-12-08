@@ -60,7 +60,7 @@ import shopunilever.dominik.pl.firebase.StaleFirebase
 import shopunilever.dominik.pl.firebase.WynikWejsciaSklepu
 import shopunilever.dominik.pl.ui.components.SzkloKarta
 import shopunilever.dominik.pl.ui.components.TloAplikacji
-import shopunilever.dominik.pl.ui.paczki.KartaPaczek
+import shopunilever.dominik.pl.ui.nowosci.SekcjaNowosci
 import shopunilever.dominik.pl.ui.pracownik.EkranWebViewSklepu
 import shopunilever.dominik.pl.ui.theme.AkcentMorski
 import shopunilever.dominik.pl.ui.theme.AkcentNeon
@@ -105,6 +105,10 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
         runCatching { SerwisParowania.zapiszLogWejscia(kontekst) }
         czekaNaLogowanie = false
         pokazSklep = true
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { SerwisParowania.odswiezUidNadajnikaDlaOdbiorcy(kontekst) }
     }
 
     LaunchedEffect(status) {
@@ -340,8 +344,8 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-                    KartaPaczek(aktywneParowanie = true)
+                    Spacer(modifier = Modifier.height(20.dp))
+                    SekcjaNowosci(czyNadajnik = false)
                 }
 
                 "pending" -> {

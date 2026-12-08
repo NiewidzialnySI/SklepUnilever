@@ -32,6 +32,11 @@ internal object SzyfrowanePrefs {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     } catch (_: Exception) {
+        // SEC-04: fallback do nieszyfrowanych prefs — tylko gdy EncryptedSharedPreferences niedostępne
+        android.util.Log.w(
+            "SzyfrowanePrefs",
+            "EncryptedSharedPreferences niedostępne dla '$nazwa' — dane zapisane nieszyfrowane!"
+        )
         context.getSharedPreferences(nazwa, Context.MODE_PRIVATE)
     }
 }

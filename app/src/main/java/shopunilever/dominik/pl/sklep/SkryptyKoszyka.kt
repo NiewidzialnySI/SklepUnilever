@@ -1,5 +1,7 @@
 package shopunilever.dominik.pl.sklep
 
+import org.json.JSONObject
+
 object SkryptyKoszyka {
 
     const val EKSPORT = """
@@ -61,8 +63,11 @@ true;
 """
 
     fun skryptDodajProdukt(url: String): String {
-        val bezpieczny = url.replace("\\", "\\\\").replace("\"", "\\\"")
-        return """window.location.href="$bezpieczny"; true;"""
+        val json = JSONObject.quote(url)
+        return """
+        window.location.href = $json;
+        true;
+    """.trimIndent()
     }
 
     /**

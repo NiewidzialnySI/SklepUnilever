@@ -1,0 +1,144 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "transmitters": {
+      ".indexOn": ["syncCode"],
+      "$uid": {
+        ".read": false,
+        ".write": false,
+        "syncCode": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.isString() && newData.val().length == 8"
+        },
+        "email": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.isString() && newData.val().length <= 254"
+        },
+        "active": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.isBoolean()"
+        },
+        "updatedAt": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.isNumber()"
+        },
+        "role": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.val() == 'nadajnik'"
+        },
+        "credentials": {
+          ".read": "auth != null && (auth.uid == $uid || (root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists() && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.hasChildren(['email','haslo','zaktualizowano']) && newData.child('email').isString() && newData.child('haslo').isString() && newData.child('zaktualizowano').isNumber()"
+        },
+        "smsRelay": {
+          ".read": "auth != null && (auth.uid == $uid || (root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists() && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.hasChildren(['kod','ts']) && newData.child('kod').isString() && newData.child('kod').val().length >= 4 && newData.child('kod').val().length <= 12 && newData.child('ts').isNumber() && newData.child('ts').val() <= now && newData.child('ts').val() > now - 300000"
+        },
+        "accessRequests": {
+          ".read": "auth != null && auth.uid == $uid",
+          "$reqId": {
+            ".read": "auth != null && (auth.uid == $uid || auth.uid == $reqId)",
+            ".write": "auth != null && (auth.uid == $uid || (auth.uid == $reqId && !data.exists() && newData.child('requesterUid').val() == auth.uid && newData.child('status').val() == 'pending' && newData.child('syncCode').val() == root.child('transmitters').child($uid).child('syncCode').val()))",
+            ".validate": "newData.hasChildren(['requesterUid','status','createdAt']) && newData.child('requesterUid').val() == $reqId && newData.child('status').val().matches(/^(pending|approved|rejected)$/) && newData.child('createdAt').isNumber()"
+          }
+        },
+        "loginRequests": {
+          ".read": "auth != null && auth.uid == $uid",
+          "$reqId": {
+            ".read": "auth != null && (auth.uid == $uid || auth.uid == $reqId)",
+            ".write": "auth != null && (auth.uid == $uid || (auth.uid == $reqId && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false && (!newData.exists() || newData.child('status').val() == 'pending')))",
+            ".validate": "newData.hasChildren(['status','createdAt']) && newData.child('status').val().matches(/^(pending|approved|rejected)$/) && newData.child('createdAt').isNumber()"
+          }
+        },
+        "receivers": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          "$receiverId": {
+            ".read": "auth != null && (auth.uid == $uid || auth.uid == $receiverId)",
+            ".validate": "newData.hasChildren(['deviceName','approvedAt','blocked']) && newData.child('deviceName').isString() && newData.child('approvedAt').isNumber() && newData.child('blocked').isBoolean()"
+          }
+        },
+        "loginLogs": {
+          ".indexOn": ["ts"],
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          "$logId": {
+            ".write": "auth != null && (auth.uid == $uid || (!data.exists() && newData.exists() && newData.child('deviceId').val() == auth.uid && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
+            ".validate": "newData.hasChildren(['deviceId','deviceName','ts']) && newData.child('deviceId').isString() && newData.child('deviceName').isString() && newData.child('ts').isNumber()"
+          }
+        },
+        "shipments": {
+          ".indexOn": ["dodano", "dataMaila"],
+          ".read": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false)",
+          ".write": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false)"
+        },
+        "shipmentsArchived": {
+          ".indexOn": ["archiwumTs", "dodano"],
+          ".read": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false)",
+          ".write": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false)"
+        },
+        "nowosci": {
+          ".read": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false)",
+          ".write": "auth != null && auth.uid == $uid"
+        }
+      }
+    },
+    "pairing_codes": {
+      "$kod": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('transmitterUid').val() == auth.uid) || (data.child('transmitterUid').val() == auth.uid && (!newData.exists() || newData.child('transmitterUid').val() == auth.uid)))",
+        ".validate": "newData.hasChildren(['transmitterUid','createdAt']) && newData.child('transmitterUid').isString() && newData.child('createdAt').isNumber()"
+      }
+    },
+    "receiver_sessions": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "pc_sessions": {
+      "$sessionId": {
+        ".read": "auth != null && (data.child('pcUid').val() == auth.uid || (data.child('transmitterUid').val() == auth.uid && data.child('expiresAt').val() > now))",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('pcUid').val() == auth.uid && newData.child('status').val() == 'waiting_pc' && newData.child('v').val() == 2 && newData.child('expiresAt').val() > now && newData.child('expiresAt').val() <= now + 300000 && !newData.child('payload').exists()) || (data.exists() && data.child('expiresAt').val() > now && newData.child('pcUid').val() == data.child('pcUid').val() && newData.child('createdAt').val() == data.child('createdAt').val() && newData.child('expiresAt').val() == data.child('expiresAt').val() && ((auth.uid == data.child('pcUid').val() && ((data.child('status').val() == 'waiting_pc' && newData.child('status').val() == 'waiting_pc') || (data.child('status').val() == 'ready' && newData.child('status').val() == 'consumed' && !newData.child('payload').exists()))) || (data.child('status').val() == 'waiting_pc' && newData.child('status').val() == 'claimed' && newData.child('transmitterUid').val() == auth.uid && !newData.child('payload').exists()) || (data.child('transmitterUid').val() == auth.uid && ((data.child('status').val() == 'claimed' && newData.child('status').val() == 'logging_in') || (data.child('status').val() == 'logging_in' && newData.child('status').val() == 'logging_in') || ((data.child('status').val() == 'claimed' || data.child('status').val() == 'logging_in') && newData.child('status').val() == 'ready' && newData.child('payload').exists()))))))",
+        ".validate": "newData.hasChildren(['v','status','pcUid','createdAt','expiresAt']) && newData.child('v').val() == 2 && newData.child('pcUid').isString() && newData.child('createdAt').isNumber() && newData.child('expiresAt').isNumber() && newData.child('status').val().matches(/^(waiting_pc|claimed|logging_in|ready|consumed)$/) && !newData.child('cookies').exists() && !newData.child('keyWrap').exists() && !newData.child('key').exists()",
+        "cookies": {
+          ".validate": false
+        },
+        "keyWrap": {
+          ".validate": false
+        },
+        "key": {
+          ".validate": false
+        },
+        "payload": {
+          ".validate": "newData.hasChildren(['alg','enc_v','enc','aad']) && newData.child('alg').val() == 'AES-256-GCM' && newData.child('enc_v').val() == 1 && newData.child('enc').isString() && newData.child('enc').val().length < 16000 && newData.child('aad').val() == $sessionId"
+        },
+        "pcUid": {
+          ".validate": "newData.isString()"
+        },
+        "transmitterUid": {
+          ".validate": "newData.isString()"
+        }
+      }
+    },
+    "pc_pins": {
+      ".read": false,
+      ".write": false
+    },
+    "pc_pair_codes": {
+      "$kod": {
+        ".read": "auth != null && (!data.exists() || data.child('expiresAt').val() > now)",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('pcUid').val() === auth.uid && newData.child('expiresAt').val() > now && newData.child('expiresAt').val() <= now + 300000) || (data.exists() && !newData.exists()) || (data.exists() && data.child('pcUid').val() === auth.uid))",
+        ".validate": "$kod.matches(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/) && (!newData.exists() || (newData.hasChildren(['sessionId','salt','wrap','expiresAt','pcUid']) && newData.child('sessionId').isString() && newData.child('salt').isString() && newData.child('wrap').isString() && newData.child('expiresAt').isNumber() && newData.child('pcUid').isString() && !newData.hasChild('key') && !newData.hasChild('keyWrap') && !newData.hasChild('rawKey')))"
+      }
+    }
+  }
+}

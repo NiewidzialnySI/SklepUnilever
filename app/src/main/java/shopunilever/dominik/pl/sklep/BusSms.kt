@@ -1,5 +1,6 @@
 package shopunilever.dominik.pl.sklep
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -15,11 +16,20 @@ data class KodSmsOdebrany(
  * dwóch niezależnych [NasluchSms].
  */
 object BusSms {
-    private val _kody = MutableSharedFlow<KodSmsOdebrany>(extraBufferCapacity = 8, replay = 0)
+    /**
+     * PERF-06: replay=1 — kod, który przyszedł zanim ekran zaczął zbierać, nie ginie.
+     * Stare kody odrzuca StanLogowaniaSklepu.naKodSms (otrzymanoMs < smsOdKiedyMs).
+     */
+    private val _kody = MutableSharedFlow<KodSmsOdebrany>(replay = 1, extraBufferCapacity = 8)
     val kody: SharedFlow<KodSmsOdebrany> = _kody.asSharedFlow()
 
     fun emituj(kod: String, otrzymanoMs: Long = System.currentTimeMillis()) {
         if (kod.length < 4) return
         _kody.tryEmit(KodSmsOdebrany(kod, otrzymanoMs))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun wyczysc() {
+        _kody.resetReplayCache()
     }
 }

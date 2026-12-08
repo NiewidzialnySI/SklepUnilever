@@ -21,15 +21,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +63,7 @@ fun OknoAktualizacji(modifier: Modifier = Modifier) {
     val kontekst = LocalContext.current
     val stan by AktualizacjaAplikacji.stan.collectAsState()
     val zakres = rememberCoroutineScope()
+    var potwierdzInstalacje by remember { mutableStateOf(false) }
 
     val widoczne = when (stan) {
         is AktualizacjaAplikacji.Stan.Dostepna,
@@ -122,7 +128,15 @@ fun OknoAktualizacji(modifier: Modifier = Modifier) {
                             tint = AkcentNeon
                         )
                     }
-                    IconButton(onClick = { AktualizacjaAplikacji.zamknijNaTeSesje() }) {
+                    IconButton(
+                        onClick = {
+                            if (stan is AktualizacjaAplikacji.Stan.Pobieranie) {
+                                AktualizacjaAplikacji.anulujPobieranie()
+                            } else {
+                                AktualizacjaAplikacji.zamknijNaTeSesje()
+                            }
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Zamknij",
@@ -168,11 +182,15 @@ fun OknoAktualizacji(modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        PrzyciskGlowny("Anuluj pobieranie") {
+                            AktualizacjaAplikacji.anulujPobieranie()
+                        }
                     }
 
                     is AktualizacjaAplikacji.Stan.GotowaDoInstalacji -> {
                         PrzyciskGlowny("Zainstaluj") {
-                            AktualizacjaAplikacji.zainstalujZWyborem(kontekst, s.plik)
+                            potwierdzInstalacje = true
                         }
                     }
 
@@ -194,7 +212,13 @@ fun OknoAktualizacji(modifier: Modifier = Modifier) {
                     }
 
                     is AktualizacjaAplikacji.Stan.Blad -> {
-                        Text(text = s.komunikat, color = TekstDrugi, fontSize = 14.sp)
+                        Text(
+                            text = s.komunikat.ifBlank {
+                                "Operacja aktualizacji nie powiodła się."
+                            },
+                            color = TekstDrugi,
+                            fontSize = 14.sp
+                        )
                         Spacer(modifier = Modifier.height(14.dp))
                         PrzyciskGlowny("Spróbuj ponownie") {
                             zakres.launch {
@@ -209,6 +233,35 @@ fun OknoAktualizacji(modifier: Modifier = Modifier) {
                         }
                     }
                 }
+            }
+
+            if (potwierdzInstalacje) {
+                AlertDialog(
+                    onDismissRequest = { potwierdzInstalacje = false },
+                    title = { Text("Potwierdź instalację") },
+                    text = {
+                        Text(
+                            "Aplikacja otworzy systemowy instalator Androida. " +
+                                "Potwierdź instalację w systemie."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                potwierdzInstalacje = false
+                                val s = stan
+                                if (s is AktualizacjaAplikacji.Stan.GotowaDoInstalacji) {
+                                    AktualizacjaAplikacji.zainstalujZWyborem(kontekst, s.plik)
+                                }
+                            }
+                        ) { Text("Kontynuuj") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { potwierdzInstalacje = false }) {
+                            Text("Anuluj")
+                        }
+                    }
+                )
             }
         }
     }

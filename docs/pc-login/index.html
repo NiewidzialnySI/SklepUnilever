@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#070b12" />
+  <title>Sklep Unilever — logowanie</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,500;0,9..40,700;1,9..40,500&family=JetBrains+Mono:wght@600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070b12;
+      --card: rgba(18, 26, 38, 0.88);
+      --line: rgba(120, 160, 210, 0.16);
+      --text: #f2f6fb;
+      --muted: #8fa3bb;
+      --accent: #4ec3ff;
+      --ok: #5ee0a8;
+      --warn: #ffb45c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      font-family: "DM Sans", system-ui, sans-serif;
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+      background:
+        radial-gradient(900px 480px at 12% -10%, rgba(78, 195, 255, 0.18), transparent 55%),
+        radial-gradient(700px 420px at 100% 0%, rgba(94, 224, 168, 0.08), transparent 50%),
+        var(--bg);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .card {
+      width: min(420px, 100%);
+      padding: 28px 26px 24px;
+      border-radius: 24px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      text-align: center;
+    }
+    .brand {
+      margin: 0;
+      font-size: 0.78rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    h1 {
+      margin: 8px 0 0;
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    #qr {
+      margin: 22px auto 0;
+      width: 208px;
+      height: 208px;
+      border-radius: 18px;
+      background: #fff;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      cursor: zoom-in;
+    }
+    #qr img { width: 188px; height: 188px; }
+    .pin {
+      margin: 18px 0 0;
+      padding: 16px 12px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: rgba(7, 11, 18, 0.55);
+      cursor: copy;
+      user-select: none;
+    }
+    #pin {
+      margin: 0;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: clamp(1.35rem, 6.5vw, 1.85rem);
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      color: var(--accent);
+      text-indent: 0.22em;
+      word-break: break-all;
+    }
+    .pin-hint {
+      margin: 6px 0 0;
+      font-size: 0.72rem;
+      color: var(--muted);
+      min-height: 1em;
+    }
+    .ttl { margin: 12px 0 0; text-align: left; }
+    .ttl-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 0 0 6px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    #ttlLabel { font-variant-numeric: tabular-nums; }
+    .ttl-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(120, 160, 210, 0.16);
+      overflow: hidden;
+    }
+    .ttl-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #4ec3ff, #5ee0a8);
+      transition: width 0.35s linear;
+    }
+    .ttl-fill.warn { background: linear-gradient(90deg, #ffb45c, #ff7a59); }
+    .ttl-fill.crit { background: linear-gradient(90deg, #ff7a59, #ff4d6d); }
+    #status {
+      margin: 16px 0 0;
+      min-height: 1.35em;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    #status.ok { color: var(--ok); }
+    #status.warn { color: var(--warn); }
+    .cascade {
+      margin-top: 14px;
+      display: none;
+      grid-gap: 10px;
+    }
+    .cascade.show { display: grid; }
+    button {
+      margin-top: 14px;
+      width: 100%;
+      border: 0;
+      border-radius: 14px;
+      padding: 14px 16px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--accent);
+      color: #041018;
+    }
+    .cascade button { margin-top: 0; }
+    button.ghost {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--line);
+    }
+    #veil {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background:
+        radial-gradient(720px 360px at 50% 35%, rgba(31, 81, 255, 0.16), transparent 60%),
+        rgba(7, 16, 31, 0.96);
+      backdrop-filter: blur(12px);
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+    }
+    #veil.show { display: grid; }
+    #veil.veil-error .progress-wrap { display: none; }
+    #veil.veil-error .veil-error-msg { display: block; }
+    .veil-error-msg {
+      display: none;
+      margin: 0;
+      color: var(--warn);
+      max-width: 22rem;
+      line-height: 1.4;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+    .progress-wrap {
+      width: min(280px, 72vw);
+    }
+    .progress-track {
+      position: relative;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(143, 196, 255, 0.14);
+      overflow: hidden;
+      box-shadow: inset 0 0 0 1px rgba(143, 196, 255, 0.12);
+    }
+    .progress-fill {
+      height: 100%;
+      width: 8%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #1660B3, #1F51FF, #1F8AFF, #8FC4FF);
+      background-size: 200% 100%;
+      box-shadow: 0 0 18px rgba(31, 138, 255, 0.45);
+      transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      animation: progressSheen 1.8s linear infinite;
+    }
+    .progress-fill.indeterminate {
+      width: 38% !important;
+      animation: progressSheen 1.8s linear infinite, progressSlide 1.5s ease-in-out infinite;
+    }
+    @keyframes progressSheen {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+    @keyframes progressSlide {
+      0% { transform: translateX(-40%); }
+      50% { transform: translateX(160%); }
+      100% { transform: translateX(-40%); }
+    }
+    #status.quiet { opacity: 0; pointer-events: none; }
+    #qrLightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(4, 8, 14, 0.82);
+      place-items: center;
+      cursor: zoom-out;
+      padding: 24px;
+    }
+    #qrLightbox.open { display: grid; }
+    #qrLightbox .box {
+      background: #fff;
+      border-radius: 24px;
+      padding: 22px;
+    }
+    #qrLightbox .box img, #qrLightbox .box canvas {
+      width: min(72vw, 420px) !important;
+      height: min(72vw, 420px) !important;
+      display: block;
+    }
+    @media (max-width: 480px) {
+      .card { padding: 22px 18px 18px; border-radius: 20px; }
+      #qr { width: min(72vw, 208px); height: min(72vw, 208px); }
+      #qr img { width: 86%; height: 86%; }
+      button { min-height: 48px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="card" id="card">
+    <p class="brand">Sklep Unilever</p>
+    <h1>Logowanie</h1>
+    <div id="qr" title="Kliknij, aby powiększyć"><span style="color:#999">…</span></div>
+    <div class="pin" id="pinBox" title="Kliknij, aby skopiować">
+      <p id="pin">————————</p>
+      <p class="pin-hint" id="pinHint">Dotknij, aby skopiować kod</p>
+    </div>
+    <div class="ttl" id="ttlBox" aria-live="polite">
+      <div class="ttl-meta">
+        <span>Ważność kodu</span>
+        <span id="ttlLabel">—:—</span>
+      </div>
+      <div class="ttl-track">
+        <div class="ttl-fill" id="ttlFill"></div>
+      </div>
+    </div>
+    <div id="status">Łączenie…</div>
+    <div class="cascade" id="cascade">
+      <button id="btnAzure" class="ghost" type="button">Zaloguj się za pomocą konta służbowego</button>
+    </div>
+    <button id="btnNew" class="ghost" type="button">Nowy kod</button>
+  </main>
+  <div id="veil" aria-live="assertive" aria-busy="true" aria-label="Logowanie">
+    <div class="progress-wrap">
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill indeterminate" id="veilProgress"></div>
+      </div>
+      <p class="veil-error-msg" id="veilText"></p>
+    </div>
+  </div>
+  <div id="qrLightbox" aria-hidden="true">
+    <div class="box" id="qrBig"></div>
+  </div>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+  <script src="./qrcode.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

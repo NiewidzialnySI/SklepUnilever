@@ -2,6 +2,9 @@ package shopunilever.dominik.pl.sklep
 
 object StaleSklepu {
     const val URL_SKLEPU = "https://sklepfirmowyunilever.pl"
+
+    const val URL_NOWOSCI = "$URL_SKLEPU/nowosci"
+
     const val URL_LOGOWANIA = "$URL_SKLEPU/access-email"
     /** Po zalogowaniu — root sklepu. `/market` na żywej stronie kończy się 404. */
     const val URL_GLOWNA = "$URL_SKLEPU/"
@@ -31,19 +34,79 @@ object StaleSklepu {
     )
 
     fun czyUrlSklepu(url: String?): Boolean {
-        val u = url?.lowercase().orEmpty()
-        return u.contains(HOST_SKLEPU)
+        if (url.isNullOrBlank()) return false
+
+        return runCatching {
+            val uri = android.net.Uri.parse(url)
+
+            if (!uri.isHierarchical) {
+                return@runCatching false
+            }
+
+            if (!uri.scheme.equals("https", ignoreCase = true)) {
+                return@runCatching false
+            }
+
+            val host = uri.host?.lowercase()
+                ?: return@runCatching false
+
+            if (
+                host != HOST_SKLEPU &&
+                host != "www.$HOST_SKLEPU"
+            ) {
+                return@runCatching false
+            }
+
+            if (uri.port != -1 && uri.port != 443) {
+                return@runCatching false
+            }
+
+            if (uri.encodedAuthority?.contains('@') == true) {
+                return@runCatching false
+            }
+
+            true
+        }.getOrDefault(false)
     }
 
     /** Zewnętrzna bramka płatności (PayU itd.) — wolno otworzyć w tym samym WebView. */
     fun czyUrlBramkiPlatnosci(url: String?): Boolean {
-        val u = url?.lowercase().orEmpty()
-        if (u.isBlank() || u.startsWith("about:")) return false
-        if (czyUrlSklepu(u)) return false
-        return HOSTY_BRAMKI_PLATNOSCI.any { u.contains(it) } ||
-            u.contains("3dsecure") ||
-            u.contains("/acs/") ||
-            u.contains("acs.")
+        if (url.isNullOrBlank()) return false
+
+        return runCatching {
+            val uri = android.net.Uri.parse(url)
+
+            if (!uri.isHierarchical) {
+                return@runCatching false
+            }
+
+            if (!uri.scheme.equals("https", ignoreCase = true)) {
+                return@runCatching false
+            }
+
+            val host = uri.host?.lowercase()
+                ?: return@runCatching false
+
+            if (uri.port != -1 && uri.port != 443) {
+                return@runCatching false
+            }
+
+            if (uri.encodedAuthority?.contains('@') == true) {
+                return@runCatching false
+            }
+
+            if (czyUrlSklepu(url)) {
+                return@runCatching false
+            }
+
+            HOSTY_BRAMKI_PLATNOSCI.any { domena ->
+                host == domena ||
+                    host.endsWith(".$domena")
+            } ||
+                host.contains("3dsecure") ||
+                host.startsWith("acs.") ||
+                uri.path.orEmpty().contains("/acs/", ignoreCase = true)
+        }.getOrDefault(false)
     }
 
     /**

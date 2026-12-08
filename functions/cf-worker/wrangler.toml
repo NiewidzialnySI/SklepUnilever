@@ -1,0 +1,14 @@
+name = "sklep-pc-proxy"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[[kv_namespaces]]
+binding = "JARS"
+id = "placeholder_replace_on_create"
+preview_id = "placeholder_replace_on_create"
+
+[vars]
+RTDB_URL = "https://sklepunilever-app-default-rtdb.europe-west1.firebasedatabase.app"
+HMAC_SECRET = "pc-proxy-sklepunilever-app-2026-v1"
+MAGENTO_HOST = "sklepfirmowyunilever.pl"

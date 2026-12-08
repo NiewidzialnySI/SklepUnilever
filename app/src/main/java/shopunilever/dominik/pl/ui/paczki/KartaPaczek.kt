@@ -501,11 +501,26 @@ private fun DialogNumeruKuriera(
 }
 
 private fun otworzSledzenie(kontekst: Context, p: PrzesylkaPaczki) {
-    val link = p.linkDoOtwarcia().takeIf { it.isNotBlank() } ?: return
+    val link = p.linkDoOtwarcia().trim()
+    val uri = runCatching { Uri.parse(link) }.getOrNull()
+    val poprawny = uri != null &&
+        uri.isHierarchical &&
+        uri.scheme.equals("https", ignoreCase = true) &&
+        !uri.host.isNullOrBlank() &&
+        uri.userInfo == null &&
+        (uri.port == -1 || uri.port == 443) &&
+        link.length <= 4096 &&
+        link.none { it.isWhitespace() || it.isISOControl() }
+    if (!poprawny) {
+        Toast.makeText(kontekst, "Nieprawidłowy adres śledzenia przesyłki", Toast.LENGTH_SHORT).show()
+        return
+    }
     runCatching {
         kontekst.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+    }.onFailure {
+        Toast.makeText(kontekst, "Nie udało się otworzyć śledzenia przesyłki", Toast.LENGTH_SHORT).show()
     }
 }
 

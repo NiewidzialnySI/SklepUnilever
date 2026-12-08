@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.ui.graphics.vector.ImageVector
+import shopunilever.dominik.pl.BuildConfig
 
 enum class RodzajProsby {
     /** Klasyczne runtime permissions (Activity Result). */
@@ -41,35 +42,47 @@ object KatalogUprawnien {
         RolaUzytkownika.RODZINA -> rodzina()
     }
 
-    /** Pracownik — pełny dostęp, auto-logowanie SMS, sync. */
-    private fun pracownik(): List<PozycjaUprawnienia> = listOf(
-        PozycjaUprawnienia(
-            id = "sms",
-            tytul = "SMS",
-            opis = "Odczyt kodu logowania ze sklepu firmowego (auto-logowanie) oraz przekazanie kodu urządzeniom rodziny.",
-            ikona = Icons.Rounded.Sms,
-            rodzaj = RodzajProsby.RUNTIME,
-            uprawnieniaRuntime = listOf(
-                Manifest.permission.RECEIVE_SMS,
-                Manifest.permission.READ_SMS
+    /** Pracownik — pełny dostęp; SMS skrzynki tylko sideload (Play = User Consent). */
+    private fun pracownik(): List<PozycjaUprawnienia> = buildList {
+        if (BuildConfig.FEATURE_SMS_INBOX) {
+            add(
+                PozycjaUprawnienia(
+                    id = "sms",
+                    tytul = "SMS",
+                    opis = "Odczyt kodu logowania ze sklepu firmowego (auto-logowanie) oraz przekazanie kodu urządzeniom rodziny. Bez tego: kod wpisujesz ręcznie, rodzina nie dostanie go automatycznie.",
+                    ikona = Icons.Rounded.Sms,
+                    rodzaj = RodzajProsby.RUNTIME,
+                    wymagane = false,
+                    uprawnieniaRuntime = listOf(
+                        Manifest.permission.RECEIVE_SMS,
+                        Manifest.permission.READ_SMS
+                    )
+                )
             )
-        ),
-        pozycjaPowiadomienia(opisRodziny = false),
-        pozycjaAktualizacji(),
-        PozycjaUprawnienia(
-            id = "bateria",
-            tytul = "Praca w tle",
-            opis = "Wyłączenie optymalizacji baterii, żeby sync i powiadomienia działały także gdy telefon śpi.",
-            ikona = Icons.Rounded.BatteryChargingFull,
-            rodzaj = RodzajProsby.BATERIA
+        }
+        add(pozycjaPowiadomienia(opisRodziny = false))
+        if (BuildConfig.FEATURE_SIDELOAD_UPDATE) {
+            add(pozycjaAktualizacji())
+        }
+        add(
+            PozycjaUprawnienia(
+                id = "bateria",
+                tytul = "Praca w tle",
+                opis = "Wyłączenie optymalizacji baterii, żeby sync i powiadomienia działały także gdy telefon śpi.",
+                ikona = Icons.Rounded.BatteryChargingFull,
+                rodzaj = RodzajProsby.BATERIA,
+                wymagane = false
+            )
         )
-    )
+    }
 
-    /** Rodzina / znajomi — bez SMS, z powiadomieniami i aktualizacjami. */
-    private fun rodzina(): List<PozycjaUprawnienia> = listOf(
-        pozycjaPowiadomienia(opisRodziny = true),
-        pozycjaAktualizacji()
-    )
+    /** Rodzina / znajomi — bez SMS; aktualizacja APK tylko sideload. */
+    private fun rodzina(): List<PozycjaUprawnienia> = buildList {
+        add(pozycjaPowiadomienia(opisRodziny = true))
+        if (BuildConfig.FEATURE_SIDELOAD_UPDATE) {
+            add(pozycjaAktualizacji())
+        }
+    }
 
     private fun pozycjaPowiadomienia(opisRodziny: Boolean): PozycjaUprawnienia {
         val runtime = if (Build.VERSION.SDK_INT >= 33) {
@@ -87,6 +100,7 @@ object KatalogUprawnien {
             },
             ikona = Icons.Rounded.Notifications,
             rodzaj = RodzajProsby.RUNTIME,
+            wymagane = false,
             uprawnieniaRuntime = runtime
         )
     }

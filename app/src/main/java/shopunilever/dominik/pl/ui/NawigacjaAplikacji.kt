@@ -51,9 +51,15 @@ fun NawigacjaAplikacji() {
         mutableStateOf(PreferencjeOnboardingu.rola(kontekst))
     }
 
-    // Wstecz nie zamyka aplikacji (dziecięce BackHandlery, np. WebView, mają pierwszeństwo).
+    // Back: onboarding wraca o krok; na głównym nie zamykaj app.
+    // Dziecięcy WebView ma własny BackHandler (historia / PayU).
     BackHandler {
-        // celowo puste
+        when (krok) {
+            KrokAplikacji.POWITALNY -> Unit
+            KrokAplikacji.WYBOR_ROLI -> krok = KrokAplikacji.POWITALNY
+            KrokAplikacji.UPRAWNIENIA -> krok = KrokAplikacji.WYBOR_ROLI
+            KrokAplikacji.GLOWNY -> Unit
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

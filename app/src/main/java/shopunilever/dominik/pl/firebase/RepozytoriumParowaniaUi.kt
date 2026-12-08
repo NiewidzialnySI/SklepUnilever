@@ -68,6 +68,11 @@ object RepozytoriumParowaniaUi {
                     .distinctUntilChanged()
                     .collect { lista ->
                         _odbiorcy.value = lista
+                        val liczbaAktywnych = lista.count { !it.zablokowany }
+                        runCatching {
+                            shopunilever.dominik.pl.tlo.SerwisTlaNadajnika
+                                .odswiezWgOdbiorcow(app, liczbaAktywnych)
+                        }
                     }
             }
         }

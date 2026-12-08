@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Sklep Unilever PC Login",
+  "version": "1.2.0",
+  "description": "Wieża kontroli: cookies z telefonu → Magento + auto polityka/cookies",
+  "permissions": ["cookies", "tabs", "storage"],
+  "host_permissions": [
+    "*://sklepfirmowyunilever.pl/*",
+    "*://www.sklepfirmowyunilever.pl/*",
+    "https://sklepunilever-app.web.app/*",
+    "https://sklepunilever-app.firebaseapp.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://sklepunilever-app.web.app/*",
+        "https://sklepunilever-app.firebaseapp.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://sklepfirmowyunilever.pl/*",
+        "*://www.sklepfirmowyunilever.pl/*"
+      ],
+      "js": ["magento.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Sklep Unilever PC"
+  }
+}

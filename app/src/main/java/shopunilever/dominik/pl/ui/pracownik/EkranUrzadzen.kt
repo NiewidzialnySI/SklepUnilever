@@ -6,6 +6,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,11 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -44,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,12 +68,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import shopunilever.dominik.pl.dane.PreferencjeParowania
 import shopunilever.dominik.pl.firebase.OdbiorcaPolaczony
+import shopunilever.dominik.pl.firebase.PodgladPrzywracania
 import shopunilever.dominik.pl.firebase.RepozytoriumParowaniaUi
 import shopunilever.dominik.pl.firebase.SerwisParowania
 import shopunilever.dominik.pl.firebase.StaleFirebase
+import shopunilever.dominik.pl.firebase.WpisKataloguKodow
 import shopunilever.dominik.pl.tlo.SerwisTlaNadajnika
 import shopunilever.dominik.pl.ui.components.SzkloKarta
 import shopunilever.dominik.pl.ui.theme.AkcentMorski
@@ -79,6 +88,8 @@ import shopunilever.dominik.pl.ui.theme.Sukces
 import shopunilever.dominik.pl.ui.theme.TekstDrugi
 import shopunilever.dominik.pl.ui.theme.TekstGlowny
 import shopunilever.dominik.pl.ui.theme.TekstNaAkcencie
+import shopunilever.dominik.pl.ui.theme.TloKarty
+import kotlinx.coroutines.coroutineScope
 
 @Composable
 fun EkranUrzadzen(
@@ -101,6 +112,14 @@ fun EkranUrzadzen(
     var nazwaEdycji by remember { mutableStateOf("") }
     var doOdlaczenia by remember { mutableStateOf<OdbiorcaPolaczony?>(null) }
     var potwierdzNowyKod by remember { mutableStateOf(false) }
+
+    var pokazPrzywracanie by remember { mutableStateOf(false) }
+    var kodDoPrzywrocenia by remember { mutableStateOf("") }
+    var podgladPrzywracania by remember { mutableStateOf<PodgladPrzywracania?>(null) }
+    var bladPrzywracania by remember { mutableStateOf<String?>(null) }
+    var trwaPrzywracanie by remember { mutableStateOf(false) }
+    var katalogKodow by remember { mutableStateOf<List<WpisKataloguKodow>>(emptyList()) }
+    var ladowanieKatalogu by remember { mutableStateOf(false) }
 
     val oczekujace = remember(prosby) { prosby.filter { it.status == "pending" } }
     val logowaniaOczekujace = remember(prosbyLogowania) {
@@ -225,6 +244,259 @@ fun EkranUrzadzen(
         )
     }
 
+    if (pokazPrzywracanie) {
+        LaunchedEffect(Unit) {
+            ladowanieKatalogu = true
+            runCatching { SerwisParowania.zsynchronizujPodsumowanieKodu(kontekst) }
+            katalogKodow = runCatching {
+                SerwisParowania.pobierzKatalogKodow(kontekst)
+            }.getOrDefault(emptyList())
+            ladowanieKatalogu = false
+        }
+        AlertDialog(
+            onDismissRequest = {
+                if (!trwaPrzywracanie) {
+                    pokazPrzywracanie = false
+                    podgladPrzywracania = null
+                    bladPrzywracania = null
+                }
+            },
+            title = { Text("Wszystkie kody parowania", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Przytrzymałeś QR 10 s. Wszystkie kody z bazy — liczba urządzeń i " +
+                            "nazwy (częściowo ukryte). Możesz przejąć kod z innego telefonu " +
+                            "na ten smartfon.",
+                        color = TekstDrugi,
+                        fontSize = 13.sp
+                    )
+                    if (ladowanieKatalogu) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = AkcentNeon,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    } else if (katalogKodow.isEmpty()) {
+                        Text(
+                            "Brak kodów w bazie (albo brak uprawnień odczytu).",
+                            color = Ostrzezenie,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        Text(
+                            "Dostępne kody (${katalogKodow.size}):",
+                            color = TekstGlowny,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        katalogKodow.forEach { wpis ->
+                            val tlo = if (wpis.czyAktualny) {
+                                AkcentNeon.copy(alpha = 0.18f)
+                            } else {
+                                TloKarty
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tlo)
+                                    .clickable {
+                                        kodDoPrzywrocenia = wpis.kod
+                                        podgladPrzywracania = null
+                                        bladPrzywracania = null
+                                        val cm = kontekst.getSystemService(
+                                            Context.CLIPBOARD_SERVICE
+                                        ) as ClipboardManager
+                                        cm.setPrimaryClip(
+                                            ClipData.newPlainText("kod", wpis.kod)
+                                        )
+                                    }
+                                    .padding(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = wpis.kod.chunked(4).joinToString(" "),
+                                        color = TekstGlowny,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp
+                                    )
+                                    Text(
+                                        text = "${wpis.liczbaUrzadzen} urz.",
+                                        color = if (wpis.liczbaUrzadzen > 0) AkcentNeon else TekstDrugi,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Text(
+                                    if (wpis.czyAktualny) {
+                                        "● aktualny — tap = kopiuj"
+                                    } else {
+                                        "○ można przejąć na ten telefon — tap = wybierz"
+                                    },
+                                    color = if (wpis.czyAktualny) Sukces else AkcentMorski,
+                                    fontSize = 11.sp
+                                )
+                                if (wpis.emailNadajnika.isNotBlank()) {
+                                    val e = wpis.emailNadajnika
+                                    val masked = if (e.length <= 3) "***"
+                                    else e.take(2) + "***" + e.substringAfter("@", "").let {
+                                        if (it.isEmpty()) "" else "@$it"
+                                    }
+                                    Text(masked, color = TekstDrugi, fontSize = 11.sp, maxLines = 1)
+                                }
+                                if (wpis.nazwyUrzadzen.isEmpty()) {
+                                    Text(
+                                        "Brak listy urządzeń (otwórz Urządzenia na starym telefonie raz, żeby zsynchronizować)",
+                                        color = Ostrzezenie,
+                                        fontSize = 11.sp
+                                    )
+                                } else {
+                                    Text(
+                                        wpis.nazwyUrzadzen.joinToString(" · "),
+                                        color = TekstGlowny,
+                                        fontSize = 12.sp,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = kodDoPrzywrocenia,
+                        onValueChange = {
+                            kodDoPrzywrocenia = PreferencjeParowania.normalizuj(it)
+                            podgladPrzywracania = null
+                            bladPrzywracania = null
+                        },
+                        label = { Text("Kod do przywrócenia") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AkcentNeon,
+                            focusedLabelColor = AkcentNeon,
+                            cursorColor = AkcentNeon
+                        )
+                    )
+                    TextButton(
+                        enabled = !trwaPrzywracanie &&
+                            kodDoPrzywrocenia.length == StaleFirebase.DLUGOSC_KODU,
+                        onClick = {
+                            zakres.launch {
+                                trwaPrzywracanie = true
+                                runCatching {
+                                    SerwisParowania.sprawdzKodDoPrzywrocenia(
+                                        kontekst,
+                                        kodDoPrzywrocenia
+                                    )
+                                }.onSuccess {
+                                    podgladPrzywracania = it
+                                    bladPrzywracania = null
+                                }.onFailure {
+                                    podgladPrzywracania = null
+                                    bladPrzywracania = it.message
+                                        ?: "Nie znaleziono kodu w bazie."
+                                }
+                                trwaPrzywracanie = false
+                            }
+                        }
+                    ) {
+                        Text("Sprawdź kod", color = AkcentNeon)
+                    }
+                    podgladPrzywracania?.let { podglad ->
+                        val zInnego = podglad.uidNadajnika != PreferencjeParowania.uid(kontekst)
+                        Text(
+                            if (zInnego) {
+                                "Przejęcie z innego telefonu — urządzeń: ${podglad.odbiorcy.size}"
+                            } else {
+                                "Urządzenia przy tym kodzie: ${podglad.odbiorcy.size}"
+                            },
+                            color = TekstGlowny,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (podglad.odbiorcy.isEmpty()) {
+                            Text("Brak podpiętych urządzeń w mirrorze.", color = TekstDrugi, fontSize = 13.sp)
+                        } else {
+                            podglad.odbiorcy.forEach { o ->
+                                Text(
+                                    "• ${SerwisParowania.maskujNazweUrzadzenia(o.nazwa)}",
+                                    color = TekstDrugi,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                    bladPrzywracania?.let {
+                        Text(it, color = Blad, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !trwaPrzywracanie && podgladPrzywracania != null,
+                    onClick = {
+                        val podglad = podgladPrzywracania ?: return@TextButton
+                        zakres.launch {
+                            trwaPrzywracanie = true
+                            runCatching {
+                                SerwisParowania.przywrocKodParowania(kontekst, podglad.kod)
+                            }.onSuccess {
+                                kod = it
+                                aktywne = true
+                                RepozytoriumParowaniaUi.restart(kontekst)
+                                onParowanieZmienione()
+                                pokazPrzywracanie = false
+                                podgladPrzywracania = null
+                                Toast.makeText(
+                                    kontekst,
+                                    "Przywrócono kod parowania",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure {
+                                bladPrzywracania = "Nie udało się przywrócić kodu."
+                            }
+                            trwaPrzywracanie = false
+                        }
+                    }
+                ) {
+                    val zInnego = podgladPrzywracania?.uidNadajnika != PreferencjeParowania.uid(kontekst)
+                    Text(
+                        if (zInnego) "Przejmij na ten telefon" else "Przywróć ten kod",
+                        color = AkcentNeon,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !trwaPrzywracanie,
+                    onClick = {
+                        pokazPrzywracanie = false
+                        podgladPrzywracania = null
+                        bladPrzywracania = null
+                    }
+                ) {
+                    Text("Zamknij", color = TekstDrugi)
+                }
+            }
+        )
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -320,14 +592,34 @@ fun EkranUrzadzen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Tap na QR = kopiuj kod (bez osobnego przycisku Kopiuj)
+                            // Tap = kopiuj; przytrzymaj 10 s = panel przywracania starego kodu
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        val cm = kontekst.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("kod", kod))
-                                        Toast.makeText(kontekst, "Skopiowano kod", Toast.LENGTH_SHORT).show()
+                                    .pointerInput(kod) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                val cm = kontekst.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("kod", kod))
+                                                Toast.makeText(kontekst, "Skopiowano kod", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onPress = {
+                                                coroutineScope {
+                                                    val zadanie = launch {
+                                                        delay(10_000L)
+                                                        pokazPrzywracanie = true
+                                                        bladPrzywracania = null
+                                                        podgladPrzywracania = null
+                                                        kodDoPrzywrocenia = ""
+                                                    }
+                                                    try {
+                                                        tryAwaitRelease()
+                                                    } finally {
+                                                        zadanie.cancel()
+                                                    }
+                                                }
+                                            }
+                                        )
                                     }
                             ) {
                                 KodQrParowania(tresc = trescQr, rozmiar = 200.dp)

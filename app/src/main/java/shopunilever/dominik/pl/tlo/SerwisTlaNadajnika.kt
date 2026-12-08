@@ -17,11 +17,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import shopunilever.dominik.pl.MainActivity
 import shopunilever.dominik.pl.R
 import shopunilever.dominik.pl.dane.PreferencjeParowania
 import shopunilever.dominik.pl.firebase.SerwisParowania
+import shopunilever.dominik.pl.sklep.BusSms
 import shopunilever.dominik.pl.sklep.NasluchSms
 
 /**
@@ -39,30 +43,58 @@ class SerwisTlaNadajnika : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == AKCJA_STOP || !PreferencjeParowania.czyAktywne(this)) {
+        if (intent?.action == AKCJA_STOP) {
             stopSelfSafe()
             return START_NOT_STICKY
         }
 
-        startForegroundBezpiecznie(zbudujNotyfikacje())
-        dziala = true
+        // Po startForegroundService trzeba wejść w foreground, zanim się zatrzymamy.
+        val wForeground = runCatching {
+            startForegroundBezpiecznie(zbudujNotyfikacje())
+        }.isSuccess
+        if (!wForeground) {
+            Log.w(TAG, "Nie udało się wejść w foreground — zatrzymuję")
+            stopSelfSafe()
+            return START_NOT_STICKY
+        }
+
+        if (!PreferencjeParowania.czyAktywne(this)) {
+            stopSelfSafe()
+            return START_NOT_STICKY
+        }
+
+        // UX-01: tryb ograniczony — bez uprawnień SMS nadajnik nie ma czego słuchać
+        if (!NasluchSms.czyMaUprawnieniaOdbioru(this)) {
+            Log.i(TAG, "Brak uprawnień SMS — nadajnik w tle wyłączony")
+            stopSelfSafe()
+            return START_NOT_STICKY
+        }
+
+        ustawDziala(true)
 
         zakres.launch {
             runCatching { SerwisParowania.upewnijSesjeNadajnika(this@SerwisTlaNadajnika) }
         }
 
-        if (nasluchSms == null) {
+        if (nasluchSms?.czyAktywny != true) {
+            nasluchSms?.stop()
             // Od „teraz” — bez lookbacku, żeby nie republikać starego kodu z inboxu
             val od = System.currentTimeMillis()
+            BusSms.wyczysc()
             zakres.launch {
                 runCatching { SerwisParowania.wyczyscKodSms(applicationContext) }
             }
             nasluchSms = NasluchSms(
                 kontekst = applicationContext,
                 odKiedyMs = od,
+                trybTla = true,
                 onKod = { kod, otrzymanoMs -> naKodSms(kod, otrzymanoMs) }
             ).also { it.start() }
-            Log.i(TAG, "Nasłuch SMS w tle uruchomiony")
+            if (nasluchSms?.czyAktywny == true) {
+                Log.i(TAG, "Nasłuch SMS w tle uruchomiony")
+            } else {
+                Log.w(TAG, "Nasłuch SMS w tle nieaktywny")
+            }
         }
 
         return START_STICKY
@@ -75,9 +107,9 @@ class SerwisTlaNadajnika : Service() {
         zakres.launch {
             runCatching {
                 SerwisParowania.publikujKodSms(applicationContext, kod, otrzymanoMs)
-                Log.i(TAG, "Opublikowano kod SMS do relay (ts=$otrzymanoMs)")
+                Log.i(TAG, "Opublikowano kod SMS do relay")
             }.onFailure {
-                Log.w(TAG, "Publikacja SMS: ${it.message}")
+                Log.w(TAG, "Nie udało się opublikować kodu SMS do relay")
             }
         }
     }
@@ -121,7 +153,7 @@ class SerwisTlaNadajnika : Service() {
     private fun stopSelfSafe() {
         nasluchSms?.stop()
         nasluchSms = null
-        dziala = false
+        ustawDziala(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -129,7 +161,7 @@ class SerwisTlaNadajnika : Service() {
     override fun onDestroy() {
         nasluchSms?.stop()
         nasluchSms = null
-        dziala = false
+        ustawDziala(false)
         zakres.cancel()
         super.onDestroy()
     }
@@ -140,9 +172,16 @@ class SerwisTlaNadajnika : Service() {
         private const val ID_NOTYFIKACJI = 7201
         private const val AKCJA_STOP = "shopunilever.STOP_TLO_NADAJNIKA"
 
-        @Volatile
-        var dziala: Boolean = false
-            private set
+        /** PERF-06: obserwowalny stan FGS — ekran sklepu przełącza źródło kodu w locie. */
+        private val _stanDzialania = MutableStateFlow(false)
+        val stanDzialania: StateFlow<Boolean> = _stanDzialania.asStateFlow()
+
+        val dziala: Boolean
+            get() = _stanDzialania.value
+
+        private fun ustawDziala(wartosc: Boolean) {
+            _stanDzialania.value = wartosc
+        }
 
         fun upewnijKanal(context: Context) {
             val mgr = context.getSystemService(NotificationManager::class.java) ?: return
@@ -162,7 +201,10 @@ class SerwisTlaNadajnika : Service() {
          * Sam kod QR bez sparowanych urządzeń nie trzyma pollingu SMS 24/7.
          */
         fun odswiezWgOdbiorcow(context: Context, liczbaOdbiorcow: Int) {
-            if (!PreferencjeParowania.czyAktywne(context) || liczbaOdbiorcow <= 0) {
+            if (!PreferencjeParowania.czyAktywne(context) ||
+                liczbaOdbiorcow <= 0 ||
+                !NasluchSms.czyMaUprawnieniaOdbioru(context)
+            ) {
                 zatrzymaj(context)
                 return
             }
@@ -186,7 +228,7 @@ class SerwisTlaNadajnika : Service() {
             }
             runCatching { context.startService(intent) }
             runCatching { context.stopService(Intent(context, SerwisTlaNadajnika::class.java)) }
-            dziala = false
+            ustawDziala(false)
         }
     }
 }

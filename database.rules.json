@@ -70,10 +70,15 @@
           "$shipmentId": {
             ".write": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists())"
           }
+        },
+        "nowosci": {
+          ".read": "auth != null && (auth.uid == $uid || root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists())",
+          ".write": "auth != null && auth.uid == $uid"
         }
       }
     },
     "pairing_codes": {
+      ".read": "auth != null",
       "$kod": {
         ".read": "auth != null",
         ".write": "auth != null"
@@ -84,6 +89,46 @@
         ".read": "auth != null && auth.uid == $uid",
         ".write": "auth != null && auth.uid == $uid"
       }
+    },
+    "pc_sessions": {
+      "$sessionId": {
+        ".read": "auth != null && (data.child('pcUid').val() === auth.uid || data.child('status').val().matches(/^(waiting_pc|claimed|logging_in|ready)$/))",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('pcUid').val() === auth.uid && newData.child('status').val() === 'waiting_pc' && !newData.child('payload').exists() && !newData.child('keyWrap').exists() && !newData.child('cookies').exists()) || (data.exists() && data.child('pcUid').val() === auth.uid && newData.child('pcUid').val() === auth.uid && !newData.child('keyWrap').exists() && !newData.child('cookies').exists()) || (data.exists() && data.child('pcUid').val() != null && newData.child('pcUid').val() === data.child('pcUid').val() && !newData.child('keyWrap').exists() && !newData.child('cookies').exists() && (newData.child('status').val() === 'claimed' || newData.child('status').val() === 'logging_in' || newData.child('status').val() === 'ready')))",
+        "cookies": {
+          ".write": false,
+          ".validate": "false"
+        },
+        "payload": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['alg','enc_v','enc']) && newData.child('alg').val() === 'AES-256-GCM' && newData.child('enc').isString() && newData.child('enc').val().length < 16000)"
+        },
+        "keyWrap": {
+          ".validate": "false"
+        },
+        "pcUid": {
+          ".validate": "newData.isString()"
+        },
+        "transmitterUid": {
+          ".validate": "newData.isString()"
+        }
+      }
+    },
+    "pc_pins": {
+      "$pin": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        ".validate": "$pin.matches(/^[0-9]{6}$/) && (!newData.exists() || (newData.hasChildren(['sessionId','expiresAt']) && newData.child('sessionId').isString() && !newData.hasChild('keyWrap') && !newData.hasChild('key')))"
+      }
+    },
+    "pc_pair_codes": {
+      "$kod": {
+        ".read": "auth != null && (!data.exists() || data.child('expiresAt').val() > now)",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('pcUid').val() === auth.uid && newData.child('expiresAt').val() > now && newData.child('expiresAt').val() <= now + 300000) || (data.exists() && !newData.exists()) || (data.exists() && data.child('pcUid').val() === auth.uid))",
+        ".validate": "$kod.matches(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/) && (!newData.exists() || (newData.hasChildren(['sessionId','salt','wrap','expiresAt','pcUid']) && newData.child('sessionId').isString() && newData.child('salt').isString() && newData.child('wrap').isString() && newData.child('expiresAt').isNumber() && newData.child('pcUid').isString() && !newData.hasChild('key') && !newData.hasChild('keyWrap') && !newData.hasChild('rawKey')))"
+      }
+    },
+    "pc_proxy_jars": {
+      ".read": false,
+      ".write": false
     }
   }
 }
