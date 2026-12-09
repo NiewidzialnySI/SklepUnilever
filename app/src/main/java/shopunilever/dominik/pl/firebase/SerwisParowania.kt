@@ -77,6 +77,17 @@ sealed class WynikWejsciaSklepu {
  */
 object SerwisParowania {
 
+    /**
+     * Kod parowania jest długoterminowy (QR u pracownika), a reguła odczytu
+     * `pairing_codes/{kod}` wymaga `expiresAt > now`. Bez tego pola rodzina
+     * dostaje `permission_denied` zaraz po zeskanowaniu kodu. TTL odnawiamy
+     * przy każdym zapisie mirror (`zsynchronizujPodsumowanieKodu`).
+     */
+    private const val PAIRING_CODE_TTL_MS: Long = 30L * 24L * 60L * 60L * 1000L
+
+    private fun wygasniecieKoduParowania(teraz: Long = System.currentTimeMillis()): Long =
+        teraz + PAIRING_CODE_TTL_MS
+
     /** Kod z relay jest OK tylko gdy jego ts jest ściśle po momencie „Zaloguj”. */
     fun czyKodSmsNowszyNiz(tsKodu: Long, odKiedyMs: Long): Boolean =
         tsKodu > odKiedyMs
@@ -99,10 +110,13 @@ object SerwisParowania {
             )
         ).await()
 
+        val terazPairing = System.currentTimeMillis()
         db.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).setValue(
             mapOf(
                 "transmitterUid" to uid,
-                "createdAt" to System.currentTimeMillis(),
+                "createdAt" to terazPairing,
+                "expiresAt" to wygasniecieKoduParowania(terazPairing),
+                "updatedAt" to terazPairing,
                 "email" to email.ifBlank { null },
                 "receiverCount" to 0,
                 "receiverNames" to emptyList<String>()
@@ -158,9 +172,11 @@ object SerwisParowania {
         }
         nazwy.sort()
         val email = PreferencjeKonta.email(context).trim().ifBlank { null }
+        val terazMirror = System.currentTimeMillis()
         val payload = mapOf(
             "transmitterUid" to uid,
-            "updatedAt" to System.currentTimeMillis(),
+            "updatedAt" to terazMirror,
+            "expiresAt" to wygasniecieKoduParowania(terazMirror),
             "email" to email,
             "receiverCount" to nazwy.size,
             "receiverNames" to nazwy,
@@ -419,10 +435,12 @@ object SerwisParowania {
             }
         }
 
+        val terazPrzepiecia = System.currentTimeMillis()
         baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).updateChildren(
             mapOf(
                 "transmitterUid" to nowyUid,
-                "updatedAt" to System.currentTimeMillis(),
+                "updatedAt" to terazPrzepiecia,
+                "expiresAt" to wygasniecieKoduParowania(terazPrzepiecia),
                 "email" to email.ifBlank { null }
             )
         ).await()
@@ -510,7 +528,10 @@ object SerwisParowania {
 
     /**
      * Bezpieczny relay: tylko krótkotrwały kod SMS + timestamp wiadomości, bez treści SMS.
-     * [otrzymanoMs] = czas SMS z telefonu pracownika — rodzina odrzuca kody sprzed kliknięcia „Zaloguj”.
+     * Kod jest szyfrowany AES-256-GCM kluczem z kodu parowania (PBKDF2, AAD `smsRelay:$uid`)
+     * — do RTDB trafia wyłącznie ciphertext; rodzina poznaje kod tylko dlatego, że zna
+     * kod z QR. [otrzymanoMs] = czas SMS z telefonu pracownika — rodzina odrzuca kody
+     * sprzed kliknięcia „Zaloguj”.
      */
     suspend fun publikujKodSms(
         context: Context,
@@ -520,13 +541,19 @@ object SerwisParowania {
         val uid = PreferencjeParowania.uid(context).ifBlank { return }
         if (!PreferencjeParowania.czyAktywne(context)) return
         val sync = PreferencjeParowania.kod(context)
+        if (sync.isBlank()) return
+        val enc = SzyfrowanieHasla.szyfrujTekst(kodSms, sync, "smsRelay:$uid")
         FirebaseSklepik.baza(context).reference
             .child(StaleFirebase.Sciezki.TRANSMITTERS)
             .child(uid)
             .child("smsRelay")
             .setValue(
                 mapOf(
-                    "kod" to kodSms,
+                    "v" to 2,
+                    "alg" to enc.alg,
+                    "iter" to enc.iter,
+                    "salt" to enc.salt,
+                    "enc" to enc.enc,
                     "ts" to otrzymanoMs,
                     "syncCode" to sync
                 )
@@ -1099,7 +1126,22 @@ object SerwisParowania {
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (!snapshot.exists()) return
-                val kod = snapshot.child("kod").getValue(String::class.java).orEmpty()
+                // v2: kod SMS szyfrowany kodem parowania (rodzina zna go z QR).
+                // Stary jawny `kod` czytamy tylko dla urządzeń sprzed tej zmiany.
+                val kodZaszyfrowany = if (snapshot.child("v").getValue(Int::class.java) == 2) {
+                    val kodParowania = PreferencjeOdbiorcy.kod(context)
+                    val enc = snapshot.child("enc").getValue(String::class.java).orEmpty()
+                    val salt = snapshot.child("salt").getValue(String::class.java).orEmpty()
+                    if (kodParowania.isBlank() || enc.isBlank() || salt.isBlank()) {
+                        null
+                    } else {
+                        SzyfrowanieHasla.odszyfrujTekst(enc, salt, kodParowania, "smsRelay:$tx")
+                    }
+                } else {
+                    null
+                }
+                val kod = kodZaszyfrowany
+                    ?: snapshot.child("kod").getValue(String::class.java).orEmpty()
                 val ts = snapshot.child("ts").getValue(Long::class.java) ?: 0L
                 val teraz = System.currentTimeMillis()
                 val poprawnyWiek = ts <= teraz && ts > teraz - 300_000L

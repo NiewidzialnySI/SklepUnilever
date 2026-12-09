@@ -20,6 +20,9 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Bezpieczeństwo opiera się na tajemnicy kodu parowania — kod znają wyłącznie
  * nadajnik i sparowane (zatwierdzone) urządzenia. Jawne hasło NIE trafia do RTDB.
+ *
+ * Ten sam wzorzec szyfruje krótki kod SMS w relay (osobny AAD `smsRelay:$uid`,
+ * plaintext = same cyfry kodu, bez JSON-a) — patrz [szyfrujTekst]/[odszyfrujTekst].
  */
 object SzyfrowanieHasla {
 
@@ -112,5 +115,55 @@ object SzyfrowanieHasla {
             val obj = JSONObject(String(plain, Charsets.UTF_8))
             obj.optString("e") to obj.optString("p")
         }.getOrNull()?.takeIf { it.second.isNotBlank() }
+    }
+
+    /**
+     * Szyfruje krótki tekst (kod SMS z relay) tym samym kluczem z kodu parowania.
+     * Plaintext to same cyfry kodu — bez JSON-a, żeby odbiorca mógł odszyfrować
+     * niezależnie od formatu [szyfruj]. AAD caller podaje osobno (np. `smsRelay:$uid`).
+     */
+    fun szyfrujTekst(tekst: String, kodParowania: String, aad: String): Zaszyfrowane {
+        require(kodParowania.trim().length == StaleFirebase.DLUGOSC_KODU) {
+            "Kod parowania musi mieć ${StaleFirebase.DLUGOSC_KODU} znaków"
+        }
+        val salt = ByteArray(SALT_LEN).also { random.nextBytes(it) }
+        val iv = ByteArray(IV_LEN).also { random.nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.ENCRYPT_MODE,
+            SecretKeySpec(kluczZKodu(kodParowania, salt), "AES"),
+            GCMParameterSpec(TAG_BITS, iv)
+        )
+        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+        val out = cipher.doFinal(tekst.toByteArray(Charsets.UTF_8))
+        val packed = ByteArray(iv.size + out.size)
+        System.arraycopy(iv, 0, packed, 0, iv.size)
+        System.arraycopy(out, 0, packed, iv.size, out.size)
+        return Zaszyfrowane(
+            enc = kodujUrl(packed),
+            salt = kodujUrl(salt),
+            alg = ALG,
+            iter = StaleFirebase.PBKDF2_ITERACJE_KODU_PC
+        )
+    }
+
+    /** Odszyfrowuje tekst z [szyfrujTekst]; null przy złym kodzie/AAD lub uszkodzonym wpisie. */
+    fun odszyfrujTekst(encBase64Url: String, saltBase64Url: String, kodParowania: String, aad: String): String? {
+        return runCatching {
+            val salt = dekodujUrl(saltBase64Url)
+            val packed = dekodujUrl(encBase64Url)
+            require(salt.size == SALT_LEN) { "Zła sól" }
+            require(packed.size > IV_LEN + 16) { "Uszkodzony ciphertext" }
+            val iv = packed.copyOfRange(0, IV_LEN)
+            val rest = packed.copyOfRange(IV_LEN, packed.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                SecretKeySpec(kluczZKodu(kodParowania, salt), "AES"),
+                GCMParameterSpec(TAG_BITS, iv)
+            )
+            cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+            String(cipher.doFinal(rest), Charsets.UTF_8)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 }

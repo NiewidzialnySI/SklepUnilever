@@ -29,4 +29,56 @@ class KodSmsRelayTest {
         val nowyKodTs = klikZaloguj + 5_000L
         assertTrue(SerwisParowania.czyKodSmsNowszyNiz(nowyKodTs, klikZaloguj))
     }
+
+    /**
+     * Relay v2: kod SMS szyfrowany tym samym wzorcem PBKDF2/AES-GCM co credentials,
+     * z osobnym AAD `smsRelay:$uid`. Ten test odwzorowuje kontrakt JCA helpera
+     * [SzyfrowanieHasla.szyfrujTekst] bez android.util.Base64 (stub na JVM):
+     * poprawny kod parowania odszyfrowuje, błędny kod lub zły AAD — odrzuca.
+     */
+    @Test
+    fun relayV2_szyfrowanieSms_prawidlowyKodOdszyfrujeZlyOdrzuci() {
+        val kodParowania = "AB3DEF7G"
+        val aad = "smsRelay:uid-nadajnika-test"
+        val kodSms = "483920"
+        val salt = ByteArray(16) { it.toByte() }
+        val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(
+                javax.crypto.spec.PBEKeySpec(
+                    kodParowania.toCharArray(), salt,
+                    StaleFirebase.PBKDF2_ITERACJE_KODU_PC, 256
+                )
+            ).encoded
+        val iv = ByteArray(12) { (it * 5).toByte() }
+        val encCipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        encCipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, iv)
+        )
+        encCipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+        val enc = encCipher.doFinal(kodSms.toByteArray(Charsets.UTF_8))
+
+        fun sprobujOdszyfrowac(kod: String, aadUzyty: String): String? = runCatching {
+            val k = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(
+                    javax.crypto.spec.PBEKeySpec(
+                        kod.toCharArray(), salt,
+                        StaleFirebase.PBKDF2_ITERACJE_KODU_PC, 256
+                    )
+                ).encoded
+            val dec = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            dec.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                javax.crypto.spec.SecretKeySpec(k, "AES"),
+                javax.crypto.spec.GCMParameterSpec(128, iv)
+            )
+            dec.updateAAD(aadUzyty.toByteArray(Charsets.UTF_8))
+            String(dec.doFinal(enc), Charsets.UTF_8)
+        }.getOrNull()
+
+        assertTrue(sprobujOdszyfrowac(kodParowania, aad) == kodSms)
+        assertTrue(sprobujOdszyfrowac("ZZZZZZZZ", aad) == null)
+        assertTrue(sprobujOdszyfrowac(kodParowania, "smsRelay:inny-uid") == null)
+    }
 }

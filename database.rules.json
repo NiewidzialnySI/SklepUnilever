@@ -45,7 +45,7 @@
         "smsRelay": {
           ".read": "auth != null && (auth.uid == $uid || (root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists() && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
           ".write": "auth != null && auth.uid == $uid",
-          ".validate": "newData.hasChildren(['kod','ts']) && newData.child('kod').isString() && newData.child('kod').val().length >= 4 && newData.child('kod').val().length <= 12 && newData.child('ts').isNumber() && newData.child('ts').val() <= now && newData.child('ts').val() > now - 300000"
+          ".validate": "(newData.hasChildren(['v','alg','iter','salt','enc','ts']) && newData.child('v').val() == 2 && newData.child('alg').val() == 'AES-256-GCM/PBKDF2' && newData.child('iter').val() == 131072 && newData.child('salt').isString() && newData.child('salt').val().length >= 22 && newData.child('enc').isString() && newData.child('enc').val().length >= 20 && newData.child('enc').val().length <= 200 && !newData.hasChild('kod') && newData.child('ts').isNumber() && newData.child('ts').val() <= now && newData.child('ts').val() > now - 300000) || (newData.hasChildren(['kod','ts']) && newData.child('kod').isString() && newData.child('kod').val().length >= 4 && newData.child('kod').val().length <= 12 && newData.child('ts').isNumber() && newData.child('ts').val() <= now && newData.child('ts').val() > now - 300000)"
         },
         "accessRequests": {
           ".read": "auth != null && auth.uid == $uid",

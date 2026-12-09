@@ -1,7 +1,7 @@
 {
-  "versionCode": 35,
-  "versionName": "1.0.34",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.34/SklepUnilever-1.0.34-sideload.apk",
-  "changelog": "1.0.34: flavor Play/Sideload, powiadomienia FCM o prośbach parowania/logowania, Play Update tylko w Play, usuwanie danych, poprawka startu release (WorkManager). Uwaga: nowy podpis sideload - instalacje ze starym podpisem wymagają odinstalowania.",
-  "sha256": "41f41510c521c7b5939175e87adf32b82e8eaa6cf09a248fd7974df85681f676"
+  "versionCode": 36,
+  "versionName": "1.0.35",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.35/SklepUnilever-1.0.35-sideload.apk",
+  "changelog": "1.0.35: naprawione parowanie rodziny (kod QR z expiresAt - brak Permission denied po skanie), kod SMS szyfrowany kluczem z kodu parowania, dane logowania nadal szyfrowane AES-256-GCM.",
+  "sha256": "59af5952f9e3b9dae71561fb095d59e347c61806a808bd788d4c9bce3b5f5813"
 }
