@@ -262,11 +262,14 @@ function rewriteBodyText(text, bridge) {
       `var isCheckout=/^\\/sklep\\/checkout(?:\\/|$)/.test(location.pathname||"");` +
       `var didClear=false;` +
       // boot4: section_data_ids={} + pusty LS = Magento NIE ładuje cart; reload dopiero po mageReady
-      `try{if(!sessionStorage.getItem("pc_proxy_boot4")){localStorage.removeItem("mage-cache-storage");localStorage.removeItem("mage-cache-storage-section-invalidation");sessionStorage.removeItem("mage-cache-storage");sessionStorage.setItem("pc_proxy_boot4","1");didClear=true;}}catch(e){}` +
+      `try{if(!sessionStorage.getItem("pc_proxy_boot5")){localStorage.removeItem("mage-cache-storage");localStorage.removeItem("mage-cache-storage-section-invalidation");sessionStorage.removeItem("mage-cache-storage");sessionStorage.setItem("pc_proxy_boot5","1");didClear=true;}}catch(e){}` +
       `function setC(n,v){if(v==null||v==="")return;document.cookie=n+"="+encodeURIComponent(v)+"; path=/; Secure; SameSite=Lax";}` +
       `function delC(n){document.cookie=n+"=; path=/; Max-Age=0; Secure; SameSite=Lax";}` +
       `setC("form_key",fk);setC("mage-cache-sessid",mcs||"true");` +
       `delC("mage-cache-storage");delC("mage-cache-storage-section-invalidation");` +
+      // Audyt koszyka: wymuś pobranie sekcji z serwera (stary section_data_ids
+      // z jara sprawiał, że Magento uznawało cart za świeży i nie wołało section/load).
+      `try{var __sdi={cart:0,messages:0,customer:0,"directory-data":0};setC("section_data_ids",JSON.stringify(__sdi));}catch(e){}` +
       `if(didClear){` +
       `setC("section_data_ids",JSON.stringify({cart:1,messages:1,customer:1,"directory-data":1,wishlist:1,"compare-products":1,"recently_viewed_product":1,"recently_compared_product":1,product_data_storage:1,captcha:1,persistent:1,review:1,"instant-purchase":1}));` +
       `}else if(sdi&&sdi!=="{}"&&sdi!=="%7B%7D"){setC("section_data_ids",sdi);}` +
@@ -298,8 +301,10 @@ function rewriteBodyText(text, bridge) {
       `}catch(e){if(tryN<80)setTimeout(function(){reloadCart(tryN+1);},250);}}` +
       `syncFk();fixMageInit(document);patchCheckoutConfig();` +
       `function scheduleCartReload(){if(isCheckout)return;setTimeout(function(){reloadCart(0);},500);setTimeout(function(){reloadCart(0);},2000);setTimeout(function(){reloadCart(0);},4500);}` +
-      `document.addEventListener("DOMContentLoaded",function(){syncFk();fixMageInit(document);patchCheckoutConfig();if(didClear)scheduleCartReload();});` +
-      `if(didClear&&document.readyState!=="loading"){scheduleCartReload();}` +
+      // Audyt koszyka: reload MUSI iść na KAŻDEJ stronie (nie tylko przy didClear),
+      // inaczej minicart pokazuje starą liczbę z localStorage.
+      `document.addEventListener("DOMContentLoaded",function(){syncFk();fixMageInit(document);patchCheckoutConfig();scheduleCartReload();});` +
+      `if(document.readyState!=="loading"){scheduleCartReload();}` +
       // poza checkout: jeśli brak cart.data_id w LS — dociągnij (też po add-to-cart / nawigacji)
       `if(!isCheckout){setTimeout(function(){try{var raw=localStorage.getItem("mage-cache-storage");var o=raw?JSON.parse(raw):{};if(!o.cart||o.cart.data_id==null){reloadCart(0);}}catch(e){reloadCart(0);}},3500);}` +
       `var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){` +
