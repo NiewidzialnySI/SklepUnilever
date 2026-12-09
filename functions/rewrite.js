@@ -94,12 +94,37 @@ function rewriteLocation(loc) {
       const u = new URL(abs);
       if (isExternalPayHost(u.hostname)) return abs;
       if (!isMagentoHost(u.hostname)) return abs;
-      return PROXY_PREFIX + (u.pathname || "/") + u.search + u.hash;
+      // Powrót po płatności (PayU redirectuje zwykle na /checkout/onepage/success
+      // albo /access) MUSI zostać w proxy — nigdy goły sklepfirmowyunilever.pl.
+      const path = u.pathname || "/";
+      const rewritten = PROXY_PREFIX + path + u.search + u.hash;
+      return rewritten;
     }
   } catch (_) {
     /* fall through */
   }
   return toProxyPath(loc);
+}
+
+/**
+ * Przepisuje absolutne adresy Magento w treści (HTML/JSON/meta refresh)
+ * na publiczne URL-e proxy. Używane także dla odpowiedzi płatności,
+ * żeby `redirectUrl` PayU wracał do /sklep/checkout/... zamiast /access.
+ */
+function rewriteMagentoUrlsInText(text) {
+  if (!text || typeof text !== "string") return text;
+  let out = text;
+  // meta refresh: url=https://sklepfirmowyunilever.pl/access
+  out = out.replace(
+    /(url\s*=\s*['"]?)https?:\/\/(?:www\.)?sklepfirmowyunilever\.pl/gi,
+    `$1${PROXY_PUBLIC_BASE}`
+  );
+  // absolutne URL-e Magento w cudzysłowach / JSON-ach
+  out = out.replace(
+    /https?:\/\/(?:www\.)?sklepfirmowyunilever\.pl/gi,
+    PROXY_PUBLIC_BASE
+  );
+  return out;
 }
 
 /**
@@ -382,6 +407,7 @@ module.exports = {
   toProxyPublicUrl,
   toMagentoSideUrl,
   rewriteLocation,
+  rewriteMagentoUrlsInText,
   rewriteBodyText,
   rewriteUencInText,
   rewriteOutgoingRequestUrl,

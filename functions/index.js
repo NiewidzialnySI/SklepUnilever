@@ -32,6 +32,7 @@ const {
   PROXY_PREFIX,
   magentoOrigin,
   rewriteLocation,
+  rewriteMagentoUrlsInText,
   rewriteBodyText,
   rewriteOutgoingRequestUrl,
   rewriteOutgoingBody,
@@ -471,12 +472,21 @@ exports.pcProxy = onRequest(
       }
 
       const buf = Buffer.from(await upstream.arrayBuffer());
-      if (shouldRewrite(ct)) {
-        const text = rewriteBodyText(buf.toString("utf8"), {
-          formKey,
-          mageCacheSessid,
-          sectionDataIds
-        });
+      // Powrót po płatności: nawet dla odpowiedzi spoza shouldRewrite
+      // (np. text/plain z redirectUrl PayU) przepisujemy absolutne URL-e Magento,
+      // żeby użytkownik wrócił do /sklep/... zamiast na goły sklepfirmowyunilever.pl/access.
+      const isPaymentReturn = /checkout|payment|payu|success/i.test(pathOnlyTarget + " " + ct);
+      if (shouldRewrite(ct) || isPaymentReturn) {
+        let text = buf.toString("utf8");
+        if (shouldRewrite(ct)) {
+          text = rewriteBodyText(text, {
+            formKey,
+            mageCacheSessid,
+            sectionDataIds
+          });
+        } else {
+          text = rewriteMagentoUrlsInText(text);
+        }
         const out = Buffer.from(text, "utf8");
         res.status(upstream.status);
         res.setHeader("content-type", ct);
