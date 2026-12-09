@@ -1,7 +1,7 @@
 {
-  "versionCode": 38,
-  "versionName": "1.0.37",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.37/SklepUnilever-1.0.37-sideload.apk",
-  "changelog": "1.0.37: przyciski Akceptuj/Odrzuc bezposrednio na powiadomieniach prosb o sparowanie i o logowanie - bez otwierania aplikacji; stare powiadomienia same znikaja po decyzji.",
-  "sha256": "12ab51bdb5c8596162c2a3ffb50ebb7a563b23c3362ba5bdeb09b854f8df58fd"
+  "versionCode": 39,
+  "versionName": "1.0.38",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.38/SklepUnilever-1.0.38-sideload.apk",
+  "changelog": "1.0.38: rodzina/znajomi maja teraz dwie opcje logowania PC i Telefon (jak pracownik) + kafelek Nowosci; przyciski Akceptuj/Odrzuc na powiadomieniach z 1.0.37 bez zmian.",
+  "sha256": "35cb2b46c642a6446dc84498d03d8b9dd1c34ff464acf5b259c25c8648e8208f"
 }

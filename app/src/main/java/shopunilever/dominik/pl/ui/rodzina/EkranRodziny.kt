@@ -19,9 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +63,7 @@ import shopunilever.dominik.pl.firebase.WynikWejsciaSklepu
 import shopunilever.dominik.pl.ui.components.SzkloKarta
 import shopunilever.dominik.pl.ui.components.TloAplikacji
 import shopunilever.dominik.pl.ui.nowosci.SekcjaNowosci
+import shopunilever.dominik.pl.ui.pracownik.ArkuszLogowaniaPc
 import shopunilever.dominik.pl.ui.pracownik.EkranWebViewSklepu
 import shopunilever.dominik.pl.ui.theme.AkcentMorski
 import shopunilever.dominik.pl.ui.theme.AkcentNeon
@@ -81,6 +84,8 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
     var blad by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var pokazSklep by remember { mutableStateOf(false) }
+    var pokazLogowaniePc by remember { mutableStateOf(false) }
+    var logowaniePcWTle by remember { mutableStateOf(false) }
     var czekaNaLogowanie by remember { mutableStateOf(false) }
 
     fun poOdlaczeniuPrzezPracownika(komunikat: String) {
@@ -166,6 +171,28 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+
+    if (pokazLogowaniePc) {
+        ArkuszLogowaniaPc(
+            onZamknij = { pokazLogowaniePc = false },
+            onUruchomLogowanieSklepu = {
+                // Arkusz już ustawił SesjaLogowaniaPc — ukryty WebView poniżej opublikuje cookies PC.
+                pokazLogowaniePc = false
+                logowaniePcWTle = true
+            }
+        )
+    }
+
+    if (logowaniePcWTle) {
+        EkranWebViewSklepu(
+            onZamknij = { logowaniePcWTle = false },
+            trybOdbiorcy = true,
+            trybLogowaniaPc = true,
+            onSesjaPcOpublikowana = { logowaniePcWTle = false },
+            modifier = modifier
+        )
+        return
     }
 
     if (pokazSklep && status == "approved") {
@@ -263,9 +290,56 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
                             fontSize = 14.sp
                         )
                         Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Zaloguj się do sklepiku",
+                            color = TekstGlowny,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.horizontalGradient(listOf(AkcentMorski, AkcentNeon)))
+                                .clickable(enabled = !ladowanie && !czekaNaLogowanie) {
+                                    zakres.launch {
+                                        ladowanie = true
+                                        blad = null
+                                        info = null
+                                        val dane = runCatching {
+                                            SerwisParowania.pobierzDaneLogowania(kontekst)
+                                        }.getOrNull()
+                                        if (dane == null || dane.email.isBlank() || dane.haslo.isBlank()) {
+                                            blad = "Brak danych logowania — pracownik musi zapisać email i hasło w Ustawieniach."
+                                        } else {
+                                            PreferencjeKonta.zapiszDane(kontekst, dane.email, dane.haslo)
+                                            pokazLogowaniePc = true
+                                        }
+                                        ladowanie = false
+                                    }
+                                }
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Computer, null, tint = TekstNaAkcencie)
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    "PC",
+                                    color = TekstNaAkcencie,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Brush.horizontalGradient(listOf(AkcentNeon, AkcentMorski)))
                                 .clickable(enabled = !ladowanie && !czekaNaLogowanie) {
@@ -317,20 +391,21 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
                                     )
                                     Spacer(modifier = Modifier.size(8.dp))
                                     Text(
-                                        "Czekam na zgodę…",
+                                        "Czekam…",
                                         color = TekstNaAkcencie,
                                         fontWeight = FontWeight.Bold
                                     )
                                 } else {
-                                    Icon(Icons.Rounded.Login, null, tint = TekstNaAkcencie)
+                                    Icon(Icons.Rounded.Smartphone, null, tint = TekstNaAkcencie)
                                     Spacer(modifier = Modifier.size(8.dp))
                                     Text(
-                                        "Zaloguj do sklepu",
+                                        "Telefon",
                                         color = TekstNaAkcencie,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
+                        }
                         }
                         if (czekaNaLogowanie) {
                             TextButton(onClick = {
