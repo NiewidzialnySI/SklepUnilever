@@ -425,6 +425,14 @@ exports.pcProxy = onRequest(
         noStore ? "private, no-store, max-age=0" : "private"
       );
 
+      // CSP dla Magento przez proxy: Hostingowy nagłówek dla ** byłby za ciasny
+      // (blokował 'unsafe-eval' Knockout/template -> EvalError, brak customer-data/cart).
+      // Magento na własnej domenie działa bez tego nagłówka; tu ustawiamy permissive.
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https: wss:; frame-src 'self' https:; object-src 'none'; base-uri 'self'"
+      );
+
       // Mostek cookies JS Magento (minicart / customer-data).
       const browserCookies = [];
       if (formKey) {
