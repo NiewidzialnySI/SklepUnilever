@@ -476,6 +476,10 @@
       setStatus("Czekam na telefon…");
       nasluchuj(ref);
       window.__pcSession = { id: sessionId, status: "waiting_pc", pin: pinKod };
+    } catch (e) {
+      // Widoczny błąd zamiast zostawienia statusu "Nowy kod…" (np. blokada CSP/WebSocket)
+      setStatus("Błąd: " + (e && e.message ? e.message : "nie udało się opublikować sesji"), "warn");
+      throw e;
     } finally {
       starting = false;
     }
