@@ -93,7 +93,7 @@
     },
     "pairing_codes": {
       "$kod": {
-        ".read": "auth != null && data.child('transmitterUid').val() == auth.uid",
+        ".read": "auth != null && data.exists() && data.child('expiresAt').val() > now",
         ".write": "auth != null && ((!data.exists() && newData.child('transmitterUid').val() == auth.uid) || (data.child('transmitterUid').val() == auth.uid && (!newData.exists() || newData.child('transmitterUid').val() == auth.uid)) || (data.exists() && newData.exists() && newData.child('transmitterUid').val() == auth.uid && newData.child('syncCode').val() == $kod && root.child('transmitters').child(auth.uid).child('syncCode').val() == $kod))",
         ".validate": "newData.hasChildren(['transmitterUid','createdAt']) && newData.child('transmitterUid').isString() && newData.child('createdAt').isNumber()"
       }
