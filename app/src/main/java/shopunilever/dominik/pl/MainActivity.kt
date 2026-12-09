@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SmsZgodaKoordynator.podlacz(this, smsZgodaLauncher)
+        // Play flavor: rejestracja launchera Play Update przed STARTED (sideload: no-op).
+        AktualizacjaAplikacji.podlaczActivity(this)
         zablokujObrotNaTelefonie()
         enableEdgeToEdge()
         obsluzIntentParowania(intent)

@@ -107,6 +107,43 @@ object SkryptySklepu {
         }
     }
 
+    function pickLargestFromSrcset(attr) {
+        if (!attr) return '';
+        var best = '';
+        var bestW = -1;
+        var parts = String(attr).split(',');
+        for (var pi2 = 0; pi2 < parts.length; pi2++) {
+            var token = parts[pi2].trim();
+            if (!token) continue;
+            var sp = token.split(/\s+/);
+            var candUrl = sp[0];
+            if (!candUrl) continue;
+            var w = 0;
+            if (sp.length > 1) {
+                var m = sp[1].match(/^(\d+(?:\.\d+)?)(w|x)$/);
+                if (m) {
+                    var val = parseFloat(m[1]);
+                    w = (m[2] === 'x') ? Math.round(val * 400) : val;
+                }
+            }
+            if (w > bestW) { bestW = w; best = candUrl; }
+        }
+        return best;
+    }
+
+    function bestImageUrl(img) {
+        // Audyt jakości: currentSrc dla karty listingu to miniaturka Magento
+        // (280-700px). Wolimy największy wariant z srcset/data-srcset —
+        // strona sama deklaruje te pliki, więc na pewno istnieją.
+        var raw = pickLargestFromSrcset(img.getAttribute('data-srcset'))
+            || pickLargestFromSrcset(img.getAttribute('srcset'))
+            || img.currentSrc
+            || img.getAttribute('data-src')
+            || img.getAttribute('data-original')
+            || img.getAttribute('src');
+        return safeUrl(raw, false);
+    }
+
     function priceMinor(raw) {
         if (!raw) return null;
         var cleaned = raw.replace(/\s/g, '').replace(/[^\d,.]/g, '');
@@ -186,14 +223,7 @@ object SkryptySklepu {
         var priceText = text(priceElement, 40);
 
         var image = card.querySelector('img.product-image-photo, img');
-        var imageUrl = image
-            ? safeUrl(
-                image.currentSrc ||
-                image.getAttribute('data-src') ||
-                image.getAttribute('src'),
-                false
-            )
-            : '';
+        var imageUrl = image ? bestImageUrl(image) : '';
 
         var brandElement = card.querySelector('[data-brand], .product-brand, .brand');
         var brand = brandElement

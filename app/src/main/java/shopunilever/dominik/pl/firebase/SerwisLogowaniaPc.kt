@@ -92,7 +92,7 @@ object SerwisLogowaniaPc {
 
         val sessionId = uri.getQueryParameter("s")
             ?.takeIf(::poprawnyId)
-            ?: error("Nieprawidłowy identyfikator sesji")
+            ?: throw IllegalArgumentException("Nieprawidłowy identyfikator sesji")
 
         val fragment = uri.fragment.orEmpty()
         require(fragment.startsWith("k=")) {

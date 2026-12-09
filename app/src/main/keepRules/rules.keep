@@ -9,4 +9,12 @@
 # class:
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
-#}
+#}# FCM service (reflection) + JS bridge WebView.
+-keep class shopunilever.dominik.pl.firebase.SerwisFcmParowania { *; }
+-keep class * extends com.google.firebase.messaging.FirebaseMessagingService { *; }
+-keepattributes Signature
+-dontwarn org.conscrypt.**
+# WorkManager/Room tworzy baze i workery refleksyjnie. Bez tego R8 usuwa
+# bezargumentowy konstruktor WorkDatabase_Impl -> NoSuchMethodException przy starcie.
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(); }
+-keep class shopunilever.dominik.pl.nowosci.NowosciWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }

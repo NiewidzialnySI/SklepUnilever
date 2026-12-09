@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Sklep fabryczny</string>
+    <!-- Zgodne z kanalem w PowiadomieniaParowania i funkcjach FCM (parowanie_prosby).
+         Ikona powiadomien jest zadeklarowana jako meta-data @drawable/ic_notification
+         w AndroidManifest.xml (string z @drawable/ to blad lint ReferenceType). -->
+    <string name="default_notification_channel_id">parowanie_prosby</string>
 </resources>

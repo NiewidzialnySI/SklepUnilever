@@ -301,7 +301,7 @@ object SerwisParowania {
             .await()
         require(przypisanie.exists()) { "Nie znaleziono kodu w bazie" }
         val wlasciciel = przypisanie.child("transmitterUid").getValue(String::class.java)
-            ?: error("Kod bez nadajnika")
+            ?: throw IllegalStateException("Kod bez nadajnika")
 
         val odbiorcyZMirror = przypisanie.child("receivers").children.mapNotNull { dziecko ->
             val id = dziecko.key ?: return@mapNotNull null
@@ -562,7 +562,7 @@ object SerwisParowania {
             .get()
             .await()
         val txUid = snap.child("transmitterUid").getValue(String::class.java)
-            ?: error("Nie znaleziono kodu parowania — poproś pracownika o nowy QR")
+            ?: throw IllegalStateException("Nie znaleziono kodu parowania — poproś pracownika o nowy QR")
 
         val nazwa = Build.MODEL.ifBlank { "Telefon rodziny" }
         FirebaseSklepik.baza(context).reference

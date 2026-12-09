@@ -8,6 +8,7 @@ import android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
@@ -80,6 +81,13 @@ object AktualizacjaAplikacji {
 
     fun lokalnaWersja(): String =
         "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+
+    /**
+     * Play flavor rejestruje tu launcher Play Update (musi powstać przed STARTED).
+     * W sideload aktualizacja idzie przez GitHub/APK — no-op, wspólny MainActivity
+     * kompiluje się w obu flavorach bez referencji do klas Play Core.
+     */
+    fun podlaczActivity(activity: ComponentActivity) = Unit
 
     fun autoSprawdzaj(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(K_AUTO, true)
@@ -419,7 +427,7 @@ object AktualizacjaAplikacji {
             pm.getPackageArchiveInfo(apk.absolutePath, GET_SIGNING_CERTIFICATES)
         } else {
             pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
-        } ?: error("Nie można odczytać APK")
+        } ?: throw IllegalStateException("Nie można odczytać APK")
         require(archiwum.packageName == context.packageName) {
             "APK ma inny package (${archiwum.packageName})"
         }
@@ -491,7 +499,7 @@ object AktualizacjaAplikacji {
             val kod = conn.responseCode
             if (kod in listOf(301, 302, 303, 307, 308)) {
                 val location = conn.getHeaderField("Location")
-                    ?: error("Brak adresu przekierowania")
+                    ?: throw IllegalStateException("Brak adresu przekierowania")
                 val nastepny = URL(aktualny, location)
                 conn.disconnect()
                 aktualny = nastepny
@@ -499,23 +507,23 @@ object AktualizacjaAplikacji {
                 return conn
             }
         }
-        error("Przekroczono limit przekierowań")
+        throw IllegalStateException("Przekroczono limit przekierowań")
     }
 
     private fun sprawdzHttp(conn: HttpURLConnection) {
         when (conn.responseCode) {
             HttpURLConnection.HTTP_OK -> Unit
             HttpURLConnection.HTTP_UNAUTHORIZED -> {
-                error("GitHub: brak autoryzacji (401)")
+                throw IllegalStateException("GitHub: brak autoryzacji (401)")
             }
             HttpURLConnection.HTTP_FORBIDDEN -> {
-                error("GitHub: odmowa dostępu (403)")
+                throw IllegalStateException("GitHub: odmowa dostępu (403)")
             }
             HttpURLConnection.HTTP_NOT_FOUND -> {
-                error("Nie znaleziono zasobu aktualizacji (404)")
+                throw IllegalStateException("Nie znaleziono zasobu aktualizacji (404)")
             }
             else -> {
-                error("Błąd połączenia z serwerem aktualizacji")
+                throw IllegalStateException("Błąd połączenia z serwerem aktualizacji")
             }
         }
     }
@@ -554,9 +562,7 @@ object AktualizacjaAplikacji {
         try {
             sprawdzHttp(conn)
             val total = conn.contentLengthLong
-            if (total > MAX_APK_BYTES) {
-                error("APK przekracza limit rozmiaru")
-            }
+            require(total <= MAX_APK_BYTES) { "APK przekracza limit rozmiaru" }
             val buf = ByteArray(64 * 1024)
             var suma = 0L
             var ostatniPostep = -1
@@ -571,9 +577,7 @@ object AktualizacjaAplikacji {
                         if (n <= 0) break
                         wyjscie.write(buf, 0, n)
                         suma += n
-                        if (suma > MAX_APK_BYTES) {
-                            error("APK przekracza limit rozmiaru")
-                        }
+                        require(suma <= MAX_APK_BYTES) { "APK przekracza limit rozmiaru" }
                         if (total <= 0L) continue
                         val procent = (
                             suma.toDouble() * 100.0 / total.toDouble()

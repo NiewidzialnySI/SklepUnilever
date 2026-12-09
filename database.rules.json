@@ -32,6 +32,11 @@
           ".write": "auth != null && auth.uid == $uid",
           ".validate": "newData.val() == 'nadajnik'"
         },
+        "fcmToken": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.isString() && newData.val().length > 20 && newData.val().length < 512"
+        },
         "credentials": {
           ".read": "auth != null && (auth.uid == $uid || (root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists() && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
           ".write": "auth != null && auth.uid == $uid",
@@ -101,7 +106,12 @@
     "receiver_sessions": {
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && auth.uid == $uid"
+        ".write": "auth != null && auth.uid == $uid",
+        "fcmToken": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.isString() && newData.val().length > 20 && newData.val().length < 512"
+        }
       }
     },
     "pc_sessions": {

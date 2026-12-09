@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikona powiadomien FCM (smallIcon). Monochromatyczna: Android koloruje ja
+     na bialo, wiec gradienty/108dp ikony adaptacyjnej wygladalyby zle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Koszyk -->
+    <path
+        android:pathData="M2.5,4h2.2l2.4,11.2c0.2,0.9 1,1.5 1.9,1.5h7.9c0.9,0 1.7,-0.6 1.9,-1.5L20.5,8H6"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <!-- Kolka wozka -->
+    <path
+        android:pathData="M8.5,20.2m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M16.8,20.2m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0"
+        android:fillColor="#FFFFFFFF" />
+</vector>

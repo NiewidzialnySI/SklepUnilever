@@ -1791,7 +1791,10 @@ fun EkranWebViewSklepu(
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
+                        @Suppress("DEPRECATION") settings.allowFileAccessFromFileURLs = false
+                        @Suppress("DEPRECATION") settings.allowUniversalAccessFromFileURLs = false
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        settings.setGeolocationEnabled(false)
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webChromeClient = WebChromeClient()

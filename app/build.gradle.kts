@@ -19,8 +19,8 @@ android {
         minSdk = 26
         // 36 = wymog Play (2026). 34 bylby odrzucony, 37 powodowal problemy na urzadzeniach.
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.0.32"
+        versionCode = 35
+        versionName = "1.0.34"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -127,7 +127,8 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             // WYLACZONE: optimization R8 przemianowywala klasy kotlin.text.* ->
             // IllegalAccessError: Class kotlin.text.h extended by class nn1 is inaccessible
             // (crash przy starcie FirebaseApp.<clinit> na urzadzeniach z Play).
@@ -163,12 +164,17 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.database)
+    implementation(libs.firebase.messaging)
     implementation(libs.firebase.crashlytics)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.zxing.core)
     implementation(libs.play.services.code.scanner)
     implementation(libs.play.services.auth.api.phone)
+    // Play In-App Updates WYŁĄCZNIE w flavorze play (oficjalna biblioteka Google,
+    // flexible flow). W sideload aktualizacje robi AktualizacjaAplikacji (GitHub).
+    add("playImplementation", libs.play.app.update)
+    add("playImplementation", libs.play.app.update.ktx)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

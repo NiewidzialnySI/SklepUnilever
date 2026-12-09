@@ -205,8 +205,9 @@ fun EkranRodziny(modifier: Modifier = Modifier) {
                 val wynik = skaner.startScan().await()
                 val tresc = wynik.rawValue.orEmpty()
                 val kod = SerwisParowania.wyodrebnijKodZQr(tresc)
-                if (kod.length != StaleFirebase.DLUGOSC_KODU) {
-                    error("Nie rozpoznano kodu parowania w QR")
+                // require (nie error): ten sam komunikat trafia do `blad` przez runCatching poniżej.
+                require(kod.length == StaleFirebase.DLUGOSC_KODU) {
+                    "Nie rozpoznano kodu parowania w QR"
                 }
                 kodWpisywany = kod.chunked(4).joinToString(" ")
                 dolacz(kod)

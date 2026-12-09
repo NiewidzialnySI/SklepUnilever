@@ -47,7 +47,6 @@ import shopunilever.dominik.pl.ui.components.SzkloKarta
 import shopunilever.dominik.pl.ui.nowosci.SekcjaNowosci
 import shopunilever.dominik.pl.ui.theme.AkcentMorski
 import shopunilever.dominik.pl.ui.theme.AkcentNeon
-import shopunilever.dominik.pl.ui.theme.TekstDrugi
 import shopunilever.dominik.pl.ui.theme.TekstGlowny
 import shopunilever.dominik.pl.ui.theme.TekstNaAkcencie
 
@@ -156,16 +155,6 @@ fun EkranHomePracownika(
                     fontSize = 17.sp,
                     textAlign = TextAlign.Center
                 )
-                if (!maDane) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Uzupełnij email i hasło w Ustawieniach albo tutaj przy pierwszym logowaniu.",
-                        color = TekstDrugi,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Row(

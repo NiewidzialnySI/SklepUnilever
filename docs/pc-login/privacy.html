@@ -6,49 +6,68 @@
   <title>Polityka prywatności — Sklep Unilever</title>
   <style>
     :root { color-scheme: light dark; }
-    body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+    body { font-family: system-ui, sans-serif; line-height: 1.55; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; }
     h1, h2 { line-height: 1.25; }
-    table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.95rem; margin: 0.75rem 0 1rem; }
     th, td { border: 1px solid #8884; padding: 0.4rem 0.5rem; text-align: left; vertical-align: top; }
     .meta { opacity: 0.8; font-size: 0.9rem; }
+    ul { padding-left: 1.25rem; }
   </style>
 </head>
 <body>
   <h1>Polityka prywatności — Sklep Unilever (aplikacja mobilna)</h1>
   <p class="meta">Administrator: Dominik Czerwiński · Kontakt: przez stronę aplikacji / GitHub NiewidzialnySI<br />
-  Ostatnia aktualizacja: 2026-12-03</p>
+  Ostatnia aktualizacja: 2026-12-09</p>
 
   <h2>1. Zakres</h2>
-  <p>Aplikacja ułatwia dostęp do sklepu pracowniczego Unilever (konto firmowe). Pobrać może każdy; korzystanie wymaga logowania do sklepu firmowego.</p>
+  <p>Aplikacja ułatwia dostęp do sklepu pracowniczego (konto firmowe). Pobrać może każdy; korzystanie z funkcji sklepu wymaga zalogowania do sklepu firmowego danymi podanymi przez użytkownika. Aplikacja nie jest oficjalnym produktem pracodawcy.</p>
 
-  <h2>2. Jakie dane przetwarzamy</h2>
+  <h2>2. Jakie dane przetwarzamy i w jakim celu</h2>
+  <p>Przetwarzamy wyłącznie dane potrzebne do działania aplikacji (<strong>cel: funkcjonalność aplikacji</strong>). Nie sprzedajemy danych ani nie udostępniamy ich reklamodawcom lub podmiotom trzecim w celach marketingowych.</p>
   <table>
     <thead><tr><th>Dane</th><th>Cel</th></tr></thead>
     <tbody>
-      <tr><td>E-mail służbowy i hasło do sklepu</td><td>Logowanie Magento (lokalnie / w sesji)</td></tr>
-      <tr><td>Kod SMS logowania</td><td>Weryfikacja logowania; opcjonalnie sparowane urządzenie</td></tr>
-      <tr><td>Identyfikatory parowania (Firebase)</td><td>Połączenie telefonów / sesja PC</td></tr>
-      <tr><td>Sesja Magento (cookies)</td><td>Utrzymanie zalogowania w WebView / proxy</td></tr>
-      <tr><td>Dane techniczne Firebase</td><td>Parowanie i synchronizacja</td></tr>
+      <tr><td>E-mail służbowy i hasło do sklepu</td><td>Logowanie do sklepu Magento. Dane są przechowywane na urządzeniu w chronionych (szyfrowanych) preferencjach. Przy parowaniu na urządzenie rodziny trafia wyłącznie zaszyfrowany pakiet (AES-256-GCM), nigdy hasło w postaci jawnej.</td></tr>
+      <tr><td>Kod SMS logowania</td><td>Weryfikacja logowania w sklepie. W wariancie Google Play kod jest wpisywany ręcznie albo przekazywany jednorazową zgodą użytkownika; w wariancie APK poza Play (sideload) aplikacja może — po udzieleniu zgody — odczytać kod z wiadomości. W sideload krótkotrwały kod może zostać przekazany sparowanemu urządzeniu rodziny wyłącznie w celu dokończenia logowania.</td></tr>
+      <tr><td>Anonimowy identyfikator Firebase (UID) oraz identyfikatory parowania</td><td>Anonimowe konto Firebase Auth użytkownika oraz dane techniczne parowania urządzeń (kod parowania, statusy próśb o dostęp/logowanie, nazwy urządzeń podawane przez użytkownika). Służą połączeniu telefonu pracownika z urządzeniem rodziny oraz sesji logowania na PC.</td></tr>
+      <tr><td>Token powiadomień FCM</td><td>Identyfikator urządzenia używany wyłącznie do wysyłania powiadomień o nowych prośbach o dostęp/logowanie. Jest zapisywany w Firebase Realtime Database pod kontem użytkownika (nadajnik: <code>transmitters/$uid/fcmToken</code>; odbiorca: <code>receiver_sessions/$uid/fcmToken</code>) i dostępny tylko właścicielowi konta.</td></tr>
+      <tr><td>Dane koszyka zapisane przez użytkownika</td><td>Pozycje koszyka eksportowane ze sklepu w WebView są zapisywane lokalnie na urządzeniu (preferencje <code>sklep_koszyki</code>), aby użytkownik mógł do nich wrócić. Finalizacja zakupów i płatności odbywa się w sklepie Magento / u operatora płatności — aplikacja nie przechowuje danych kart.</td></tr>
+      <tr><td>Sesja Magento (cookies) i sesja logowania na PC</td><td>Utrzymanie zalogowania w WebView oraz bezpieczne przekazanie sesji do przeglądarki na PC po zeskanowaniu kodu QR/PIN. Cookies są szyfrowane przed zapisem w bazie, a sesja PC ma krótki czas ważności.</td></tr>
+      <tr><td>Dane techniczne i diagnostyka Firebase Crashlytics</td><td>Raportowanie awarii aplikacji (logi błędów i dane techniczne urządzenia), aby naprawiać błędy. Nie służy komunikacji marketingowej.</td></tr>
+      <tr><td>Snapshot Nowości i status synchronizacji</td><td>Wyświetlanie listy nowości pobranych ze sklepu na urządzeniu pracownika i sparowanych urządzeniach oraz informowanie o stanie synchronizacji.</td></tr>
     </tbody>
   </table>
   <p>Nie sprzedajemy danych. Nie używamy ich do reklamy zewnętrznej.</p>
 
-  <h2>3. Udostępnianie</h2>
+  <h2>3. Udostępnianie danych</h2>
+  <p>Dane są przekazywane wyłącznie podmiotom potrzebnym do działania aplikacji:</p>
   <ul>
-    <li>Google Firebase (Auth, Realtime Database)</li>
-    <li>Sklep Magento (sklepfirmowyunilever.pl)</li>
-    <li>Google Play — dystrybucja i aktualizacje (wariant Play)</li>
+    <li><strong>Google Firebase</strong> (Auth, Realtime Database, Cloud Messaging, Crashlytics) — parowanie, powiadomienia, statusy i diagnostyka;</li>
+    <li><strong>Sklep Magento</strong> (sklepfirmowyunilever.pl) — logowanie i zakupy zgodnie z regulaminem sklepu, po zalogowaniu danymi użytkownika;</li>
+    <li><strong>Google Play</strong> — dystrybucja i aktualizacje w wariancie Google Play. W wariancie APK poza Play aktualizacje pobierane są z GitHub Releases.</li>
+  </ul>
+  <p>Nie sprzedajemy danych. Nie używamy ich do reklamy zewnętrznej ani nie udostępniamy ich reklamodawcom.</p>
+
+  <h2>4. Uprawnienia i SMS</h2>
+  <ul>
+    <li><strong>Wariant Google Play:</strong> brak uprawnień <code>READ_SMS</code>, <code>RECEIVE_SMS</code>, <code>REQUEST_INSTALL_PACKAGES</code>, <code>REQUEST_IGNORE_BATTERY_OPTIMIZATIONS</code> i <code>FOREGROUND_SERVICE_SPECIAL_USE</code>. Kod logowania jest wpisywany ręcznie albo przekazywany jednorazową zgodą użytkownika (SMS User Consent). Powiadomienia wymagają uprawnienia <code>POST_NOTIFICATIONS</code>.</li>
+    <li><strong>Wariant sideload (APK poza Play):</strong> po udzieleniu zgody aplikacja może odczytywać kod logowania z SMS, instalować aktualizacje pobrane w aplikacji, działać w tle oraz korzystać z przyspieszonego budzenia urządzenia. Bez tych zgód sklep nadal działa w trybie ograniczonym: kod wpisuje się ręcznie, a przekazywanie kodu urządzeniom rodziny jest niedostępne.</li>
   </ul>
 
-  <h2>4. SMS</h2>
-  <p><strong>Wariant Google Play:</strong> brak uprawnień odczytu całej skrzynki SMS. Kod: ręczne wpisanie lub jednorazowa zgoda (SMS User Consent).</p>
-  <p><strong>Wariant poza Play (APK):</strong> opcjonalny odczyt SMS wyłącznie pod kod logowania sklepu.</p>
+  <h2>5. Przechowywanie i bezpieczeństwo</h2>
+  <p>Dane logowania i parowania są przechowywane na urządzeniu (m.in. w chronionych preferencjach) oraz w Firebase w zakresie niezbędnym do działania funkcji. Transmisja odbywa się po HTTPS/TLS (szyfrowanie w transporcie). Dane wrażliwe wysyłane do sparowanych urządzeń lub w sesji PC są szyfrowane przed zapisem. Sesje logowania na PC wygasają po krótkim czasie. Kopia zapasowa Androida jest wyłączona dla danych aplikacji.</p>
 
-  <h2>5. Prawa użytkownika</h2>
-  <p>Możesz usunąć dane lokalne (wyczyść dane aplikacji / odinstaluj) oraz usunąć parowanie w aplikacji. Sprawy konta sklepowego — zgodnie z regulaminem sklepu firmowego Unilever.</p>
+  <h2>6. Prawa użytkownika i usuwanie danych</h2>
+  <ul>
+    <li><strong>W aplikacji:</strong> Ustawienia → „Usuń moje dane”. Operacja usuwa konto Firebase, token FCM, powiązane węzły parowania, zapisane dane logowania, koszyki, pamięć podręczną Nowości oraz dane WebView (cookies), a następnie wylogowuje użytkownika. Ponowne uruchomienie pokazuje czysty onboarding.</li>
+    <li><strong>Żądanie usunięcia spoza aplikacji:</strong> użytkownik może dodatkowo zwrócić się do administratora z żądaniem usunięcia danych dotyczących jego urządzenia/konta Firebase — kontakt: przez stronę aplikacji / GitHub NiewidzialnySI. Administrator usunie dane Firebase dotyczące wskazanego konta parowania, o ile będzie możliwe jego jednoznaczne wskazanie.</li>
+    <li>Usunięcie danych aplikacji / odinstalowanie usuwa dane lokalne z urządzenia. Sprawy konta sklepowego (Magento) rozpatruje sklep firmowy zgodnie ze swoim regulaminem.</li>
+  </ul>
 
-  <h2>6. Dzieci</h2>
-  <p>Aplikacja nie jest przeznaczona dla osób poniżej 16 lat.</p>
+  <h2>7. Dzieci</h2>
+  <p>Aplikacja nie jest przeznaczona dla osób poniżej 16. roku życia (sklep pracowniczy).</p>
+
+  <h2>8. Zmiany polityki</h2>
+  <p>Aktualizacje tej polityki publikujemy pod tym samym adresem URL; data „Ostatnia aktualizacja” powyżej ulega zmianie.</p>
 </body>
 </html>

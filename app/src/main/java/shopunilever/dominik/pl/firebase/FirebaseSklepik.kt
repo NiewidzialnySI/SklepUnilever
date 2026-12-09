@@ -53,6 +53,6 @@ object FirebaseSklepik {
         a.currentUser?.uid?.let { return it }
         val wynik = a.signInAnonymously().await()
         return wynik.user?.uid
-            ?: error("Brak UID po logowaniu anonimowym")
+            ?: throw IllegalStateException("Brak UID po logowaniu anonimowym")
     }
 }

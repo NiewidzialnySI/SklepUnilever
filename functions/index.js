@@ -532,3 +532,26 @@ exports.pcProxy = onRequest(
     }
   }
 );
+// FCM push: prosby parowania/logowania -> powiadomienie na telefon pracownika/rodziny.
+const { onValueCreated, onValueWritten } = require("firebase-functions/v2/database");
+const { getMessaging } = require("firebase-admin/messaging");
+async function wyslijPush(token, tytul, tresc, kotwica) {
+  if (!token) return;
+  try {
+    await getMessaging().send({ token, notification: { title: tytul, body: tresc }, data: { tytul, tresc, kotwica: kotwica || "" }, android: { priority: "high", notification: { channelId: "parowanie_prosby" } } });
+  } catch (_) {}
+}
+exports.pushAccessRequest = onValueCreated({ ref: "/transmitters/{uid}/accessRequests/{reqId}", region: "europe-west1" }, async (event) => {
+  const uid = event.params.uid; const reqId = event.params.reqId;
+  const v = event.data && event.data.val ? event.data.val() : null;
+  if (!v || v.status !== "pending") return;
+  const snap = await db.ref(`transmitters/${uid}/fcmToken`).get();
+  await wyslijPush(snap.val(), "Nowa prośba o dostęp", `${v.deviceName || "Urządzenie"} czeka na akceptację`, reqId);
+});
+exports.pushLoginRequest = onValueCreated({ ref: "/transmitters/{uid}/loginRequests/{reqId}", region: "europe-west1" }, async (event) => {
+  const uid = event.params.uid; const reqId = event.params.reqId;
+  const v = event.data && event.data.val ? event.data.val() : null;
+  if (!v || v.status !== "pending") return;
+  const snap = await db.ref(`transmitters/${uid}/fcmToken`).get();
+  await wyslijPush(snap.val(), "Prośba o logowanie", `${v.deviceName || "Urządzenie"} chce wejść do sklepu`, reqId);
+});

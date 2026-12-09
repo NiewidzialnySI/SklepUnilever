@@ -21,6 +21,8 @@ zxing = "3.5.3"
 googleServices = "4.4.2"
 codeScanner = "16.1.0"
 authApiPhone = "18.2.0"
+# FCM: wersja jest serwowana przez firebase-bom (34.15.0) — bez własnej wersji.
+playAppUpdate = "2.1.0"
 fragment = "1.8.9"
 
 [libraries]
@@ -31,6 +33,9 @@ firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.r
 firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 firebase-crashlytics = { group = "com.google.firebase", name = "firebase-crashlytics", version.ref = "crashlytics" }
 firebase-database = { group = "com.google.firebase", name = "firebase-database" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
+play-app-update = { group = "com.google.android.play", name = "app-update", version.ref = "playAppUpdate" }
+play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "playAppUpdate" }
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workManager" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }

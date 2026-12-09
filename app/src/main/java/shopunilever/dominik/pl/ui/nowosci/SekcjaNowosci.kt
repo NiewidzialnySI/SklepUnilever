@@ -2,6 +2,7 @@ package shopunilever.dominik.pl.ui.nowosci
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,6 +98,20 @@ private fun usunBialeTlo(zrodlo: Bitmap): Bitmap {
     val w = zrodlo.width
     val h = zrodlo.height
     if (w <= 0 || h <= 0) return zrodlo
+    // Zdjęcie już z przezroczystym tłem (cutout PNG/WebP ze sklepu) —
+    // ponowne wycinanie tylko pogarsza krawędzie. Zostaw oryginał.
+    if (zrodlo.hasAlpha()) {
+        val przezroczysteRogi = listOf(
+            ((zrodlo.getPixel(0, 0) ushr 24) and 0xFF),
+            ((zrodlo.getPixel(w - 1, 0) ushr 24) and 0xFF),
+            ((zrodlo.getPixel(0, h - 1) ushr 24) and 0xFF),
+            ((zrodlo.getPixel(w - 1, h - 1) ushr 24) and 0xFF)
+        ).count { it <= 8 }
+        if (przezroczysteRogi >= 2) return zrodlo
+    }
+    // Erozja/dylatacja maski jest liczona w pikselach: na miniaturce 280px
+    // dwa przebiegi zjadają jasne opakowania. Małe zdjęcia: jeden przebieg.
+    val krokiMaski = if (minOf(w, h) >= 600) 2 else 1
     val wynik = zrodlo.copy(Bitmap.Config.ARGB_8888, true) ?: return zrodlo
     val px = IntArray(w * h)
     wynik.getPixels(px, 0, w, 0, 0, w, h)
@@ -171,7 +186,7 @@ private fun usunBialeTlo(zrodlo: Bitmap): Bitmap {
         }
         return out
     }
-    fg = dilateFg(dilateFg(fg))
+    repeat(krokiMaski) { fg = dilateFg(fg) }
 
     data class Klaster(var sr: Int, var sg: Int, var sb: Int, var n: Int)
     val clusters = ArrayList<Klaster>(8)
@@ -302,7 +317,7 @@ private fun usunBialeTlo(zrodlo: Bitmap): Bitmap {
         }
         return out
     }
-    maskaTla = erodeBg(erodeBg(maskaTla))
+    repeat(krokiMaski) { maskaTla = erodeBg(maskaTla) }
 
     var removed = 0
     for (i in 0 until n) if (maskaTla[i]) removed++
@@ -398,25 +413,42 @@ private fun przytnijPrzezroczyste(zrodlo: Bitmap): Bitmap {
     return wyciety
 }
 
+/** Cache zdjęć limitowany BAJTAMI (nie liczbą sztuk) — bezpieczny na słabszych urządzeniach (np. Redmi Note 8T). */
 private object CacheObrazowNowosci {
-    private const val MAX_OBRAZOW = 40
-    private val cache = object : LinkedHashMap<String, Bitmap>(MAX_OBRAZOW, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
-            size > MAX_OBRAZOW
+    private const val MAX_BAJTOW = 24 * 1024 * 1024
+    private val cache = object : LruCache<String, Bitmap>(MAX_BAJTOW) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            value.allocationByteCount.coerceAtLeast(1)
     }
 
-    @Synchronized
-    fun pobierz(url: String): Bitmap? = cache[url]
+    fun pobierz(url: String): Bitmap? = cache.get(url)
 
-    @Synchronized
     fun zapisz(url: String, bitmap: Bitmap) {
-        cache[url] = bitmap
+        cache.put(url, bitmap)
     }
 }
 
-private suspend fun pobierzObrazNowosci(adres: String): Bitmap? = withContext(Dispatchers.IO) {
+/** Potęga 2 najbliższa docelowej — zgodnie z zaleceniem Google (Loading bitmaps). */
+private fun samplePotega2(outW: Int, outH: Int, reqW: Int, reqH: Int): Int {
+    var sample = 1
+    var w = outW
+    var h = outH
+    while (w / 2 >= reqW && h / 2 >= reqH && sample < 32) {
+        w /= 2
+        h /= 2
+        sample *= 2
+    }
+    return sample
+}
+
+private suspend fun pobierzObrazNowosci(
+    adres: String,
+    docelowaSzerokoscPx: Int = 900,
+    docelowaWysokoscPx: Int = 900
+): Bitmap? = withContext(Dispatchers.IO) {
     if (!SerwisNowosci.czyPoprawnyUrlObrazu(adres) || adres.isBlank()) return@withContext null
-        val kluczCache = "edgeCutout3:$adres"
+    // Osobny klucz dla miniatury karty i dla powiększenia (lightbox).
+    val kluczCache = "edgeCutout4:${docelowaSzerokoscPx}x${docelowaWysokoscPx}:$adres"
     CacheObrazowNowosci.pobierz(kluczCache)?.let { return@withContext it }
 
     var polaczenie: HttpURLConnection? = null
@@ -450,22 +482,77 @@ private suspend fun pobierzObrazNowosci(adres: String): Bitmap? = withContext(Di
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
 
-        val sample = maxOf(1, maxOf(bounds.outWidth / 1200, bounds.outHeight / 1200))
+        val granica = if (docelowaSzerokoscPx >= 1600) 2400 else
+            maxOf(docelowaSzerokoscPx, docelowaWysokoscPx)
+        val sample = samplePotega2(
+            bounds.outWidth, bounds.outHeight,
+            docelowaSzerokoscPx, docelowaWysokoscPx
+        ).coerceAtMost(32)
         val decoded = BitmapFactory.decodeByteArray(
             bytes, 0, bytes.size,
             BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
+                // Bez skalowania do gęstości ekranu — inaczej dekoder
+                // dodatkowo rozmywa obraz przed dopasowaniem do widoku.
+                inScaled = false
+                inDensity = 0
             }
         ) ?: return@withContext null
+        // Zabezpieczenie przed bardzo dużym oryginałem (lightbox 2400px).
+        val ograniczony = if (maxOf(decoded.width, decoded.height) > granica) {
+            val skala = granica.toFloat() / maxOf(decoded.width, decoded.height)
+            val nw = (decoded.width * skala).toInt().coerceAtLeast(1)
+            val nh = (decoded.height * skala).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(decoded, nw, nh, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
 
-        val bitmap = usunBialeTlo(decoded)
+        val bitmap = usunBialeTlo(ograniczony)
         CacheObrazowNowosci.zapisz(kluczCache, bitmap)
         bitmap
     } catch (_: Exception) {
         null
     } finally {
         polaczenie?.disconnect()
+    }
+}
+
+@Composable
+private fun LightboxNowosciHiRes(
+    adres: String,
+    opis: String,
+    onZamknij: () -> Unit
+) {
+    var bitmapHi by remember(adres) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(adres) {
+        bitmapHi = pobierzObrazNowosci(
+            adres,
+            docelowaSzerokoscPx = 1800,
+            docelowaWysokoscPx = 1800
+        )
+    }
+    val aktualna = bitmapHi
+    if (aktualna != null) {
+        LightboxNowosci(bitmap = aktualna, opis = opis, onZamknij = onZamknij)
+    } else {
+        Dialog(
+            onDismissRequest = onZamknij,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+                    .clickable { onZamknij() },
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = AkcentNeon)
+            }
+        }
     }
 }
 
@@ -601,10 +688,10 @@ private fun ObrazProduktuNowosci(
         }
     }
 
-    val aktualna = bitmap
-    if (pokazLightbox && aktualna != null) {
-        LightboxNowosci(
-            bitmap = aktualna,
+    val adresAktualny = produkt.obrazUrl
+    if (pokazLightbox && adresAktualny.isNotBlank()) {
+        LightboxNowosciHiRes(
+            adres = adresAktualny,
             opis = listOf(produkt.marka, produkt.nazwa)
                 .filter { it.isNotBlank() }
                 .joinToString(" · "),

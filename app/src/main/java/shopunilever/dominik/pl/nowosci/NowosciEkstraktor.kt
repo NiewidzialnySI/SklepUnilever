@@ -131,6 +131,13 @@ object NowosciEkstraktor {
 
                     web.settings.javaScriptEnabled = true
                     web.settings.domStorageEnabled = true
+                    web.settings.allowFileAccess = false
+                    web.settings.allowContentAccess = false
+                    @Suppress("DEPRECATION") web.settings.allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION") web.settings.allowUniversalAccessFromFileURLs = false
+                    web.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    web.settings.mediaPlaybackRequiresUserGesture = true
+                    web.settings.setGeolocationEnabled(false)
                     web.settings.cacheMode = WebSettings.LOAD_DEFAULT
                     web.settings.userAgentString =
                         web.settings.userAgentString + " SklepUnileverNowosci/1"

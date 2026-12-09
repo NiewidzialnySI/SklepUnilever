@@ -270,7 +270,7 @@ object SerwisNowosci {
 
         val uidAuth = FirebaseSklepik.auth(context)
             .currentUser?.uid
-            ?: error("Nadajnik nie jest zalogowany")
+            ?: throw IllegalStateException("Nadajnik nie jest zalogowany")
 
         require(uidAuth == uidLokalny) {
             "UID Firebase nie odpowiada nadajnikowi"

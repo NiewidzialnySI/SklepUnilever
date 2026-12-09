@@ -431,5 +431,36 @@ fun EkranUstawien(modifier: Modifier = Modifier) {
                 }
             }
         }
+
+        item(key = "usun-dane") {
+            Spacer(modifier = Modifier.height(16.dp))
+            var pokazPotwierdzenie by remember { mutableStateOf(false) }
+            SzkloKarta {
+                Text("Usunięcie danych", color = TekstGlowny, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Usuwa konto Firebase, powiązane urządzenia, tokeny powiadomień, zapisane dane logowania, koszyki i cache. Operacja jest nieodwracalna.", color = TekstDrugi, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                if (!pokazPotwierdzenie) {
+                    TextButton(onClick = { pokazPotwierdzenie = true }) {
+                        Text("Usuń moje dane", color = Blad, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Text("Na pewno usunąć wszystko?", color = Blad, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton(onClick = { pokazPotwierdzenie = false }) { Text("Anuluj", color = TekstDrugi) }
+                        TextButton(onClick = {
+                            zakres.launch {
+                                runCatching { shopunilever.dominik.pl.dane.UsuwanieDanych.usunWszystko(kontekst) }
+                                val intent = kontekst.packageManager.getLaunchIntentForPackage(kontekst.packageName)
+                                intent?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                kontekst.startActivity(intent)
+                                android.os.Process.killProcess(android.os.Process.myPid())
+                            }
+                        }) { Text("Usuń wszystko", color = Blad, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
     }
 }
