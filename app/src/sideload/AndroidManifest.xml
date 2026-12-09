@@ -1,7 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dystrybucja GitHub/APK — uprawnienia niedozwolone w publicznym Play. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Dystrybucja GitHub/APK — uprawnienia i komponenty niedozwolone w publicznym Play.
+     Awaryjny manifest główny celowo ich NIE deklaruje; tu (tylko sideload) dodajemy:
+     - RECEIVE_SMS / READ_SMS — relay kodów logowania do rodziny,
+     - REQUEST_INSTALL_PACKAGES — autoaktualizacja przez GitHub,
+     - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS + FOREGROUND_SERVICE(_SPECIAL_USE)
+       oraz usługa SerwisTlaNadajnika (specialUse). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application>
+        <service
+            android:name=".tlo.SerwisTlaNadajnika"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Przekazywanie kodów SMS logowania do sparowanych urządzeń rodziny" />
+        </service>
+    </application>
 </manifest>

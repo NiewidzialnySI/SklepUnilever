@@ -5,7 +5,7 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import shopunilever.dominik.pl.firebase.StaleFirebase
-import kotlin.random.Random
+import java.security.SecureRandom
 
 object PreferencjeParowania {
     private const val PREFS = "sklep_parowanie_secure"
@@ -113,10 +113,13 @@ object PreferencjeParowania {
     }
 
     fun generujKod(): String {
+        // SEC: kod parowania jest sekretem — MUSI być SecureRandom (nie kotlin.Random,
+        // którego stan da się odtworzyć z obserwowalnych wyjść).
         val alfabet = StaleFirebase.ALFABET
+        val random = SecureRandom()
         return buildString(StaleFirebase.DLUGOSC_KODU) {
             repeat(StaleFirebase.DLUGOSC_KODU) {
-                append(alfabet[Random.nextInt(alfabet.length)])
+                append(alfabet[random.nextInt(alfabet.length)])
             }
         }
     }

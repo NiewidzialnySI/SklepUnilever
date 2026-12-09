@@ -63,17 +63,20 @@ object KatalogUprawnien {
         add(pozycjaPowiadomienia(opisRodziny = false))
         if (BuildConfig.FEATURE_SIDELOAD_UPDATE) {
             add(pozycjaAktualizacji())
-        }
-        add(
-            PozycjaUprawnienia(
-                id = "bateria",
-                tytul = "Praca w tle",
-                opis = "Wyłączenie optymalizacji baterii, żeby sync i powiadomienia działały także gdy telefon śpi.",
-                ikona = Icons.Rounded.BatteryChargingFull,
-                rodzaj = RodzajProsby.BATERIA,
-                wymagane = false
+            // Audyt Play: prośba o wyłączenie optymalizacji baterii WYŁĄCZNIE w sideload
+            // (Play odrzuca deklarację REQUEST_IGNORE_BATTERY_OPTIMIZATIONS bez uzasadnienia).
+            // W wersji Play pozycja nie występuje — sync/powiadomienia działają bez niej.
+            add(
+                PozycjaUprawnienia(
+                    id = "bateria",
+                    tytul = "Praca w tle",
+                    opis = "Wyłączenie optymalizacji baterii, żeby sync i powiadomienia działały także gdy telefon śpi.",
+                    ikona = Icons.Rounded.BatteryChargingFull,
+                    rodzaj = RodzajProsby.BATERIA,
+                    wymagane = false
+                )
             )
-        )
+        }
     }
 
     /** Rodzina / znajomi — bez SMS; aktualizacja APK tylko sideload. */

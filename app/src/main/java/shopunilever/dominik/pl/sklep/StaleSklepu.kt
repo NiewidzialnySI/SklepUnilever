@@ -33,21 +33,77 @@ object StaleSklepu {
         "3dsecure"
     )
 
+    /**
+     * Rozbiórka URL w czystym Kotlinie (BEZ android.net.Uri).
+     * Audyt/testy: android.net.Uri w unit testach JVM zwraca puste wartości,
+     * przez co testy PayU failowały mimo poprawnej logiki. Czyste parsowanie
+     * zachowuje tę samą semantykę: https, host, opcjonalny port tylko 443,
+     * authority bez '@', ścieżka hierarchiczna.
+     */
+    private data class RozbiorUrl(
+        val scheme: String,
+        val host: String?,
+        val port: Int,
+        val path: String,
+        val hasUserInfo: Boolean,
+        val isHierarchical: Boolean
+    )
+
+    private fun rozbierzUrl(url: String): RozbiorUrl? {
+        // scheme://authority[path][?query][#fragment]
+        val sep = url.indexOf("://")
+        if (sep <= 0) return null
+        val scheme = url.substring(0, sep)
+        val rest = url.substring(sep + 3)
+        if (rest.isEmpty() || rest.startsWith("/")) {
+            // brak authority -> niehierarchiczny dla naszych celów
+            return RozbiorUrl(scheme, null, -1, rest.substringBefore('?').substringBefore('#'), false, false)
+        }
+        val slash = rest.indexOfAny(charArrayOf('/', '?', '#'))
+        val authority = if (slash >= 0) rest.substring(0, slash) else rest
+        val afterAuthority = if (slash >= 0) rest.substring(slash) else ""
+        val path = afterAuthority.substringBefore('?').substringBefore('#')
+        val hasUserInfo = authority.contains('@')
+        val hostPort = if (hasUserInfo) authority.substringAfterLast('@') else authority
+        // port (IPv6 w nawiasach obsługiwany tylko podstawowo)
+        val host: String
+        var port = -1
+        if (hostPort.startsWith("[")) {
+            val close = hostPort.indexOf(']')
+            if (close < 0) return null
+            host = hostPort.substring(1, close)
+            if (hostPort.length > close + 1 && hostPort[close + 1] == ':') {
+                port = hostPort.substring(close + 2).toIntOrNull() ?: return null
+            }
+        } else {
+            val colon = hostPort.lastIndexOf(':')
+            if (colon >= 0) {
+                val p = hostPort.substring(colon + 1).toIntOrNull() ?: return null
+                port = p
+                host = hostPort.substring(0, colon)
+            } else {
+                host = hostPort
+            }
+        }
+        if (host.isEmpty()) return null
+        return RozbiorUrl(scheme, host, port, path, hasUserInfo, true)
+    }
+
     fun czyUrlSklepu(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
 
         return runCatching {
-            val uri = android.net.Uri.parse(url)
+            val u = rozbierzUrl(url) ?: return@runCatching false
 
-            if (!uri.isHierarchical) {
+            if (!u.isHierarchical) {
                 return@runCatching false
             }
 
-            if (!uri.scheme.equals("https", ignoreCase = true)) {
+            if (!u.scheme.equals("https", ignoreCase = true)) {
                 return@runCatching false
             }
 
-            val host = uri.host?.lowercase()
+            val host = u.host?.lowercase()
                 ?: return@runCatching false
 
             if (
@@ -57,11 +113,11 @@ object StaleSklepu {
                 return@runCatching false
             }
 
-            if (uri.port != -1 && uri.port != 443) {
+            if (u.port != -1 && u.port != 443) {
                 return@runCatching false
             }
 
-            if (uri.encodedAuthority?.contains('@') == true) {
+            if (u.hasUserInfo) {
                 return@runCatching false
             }
 
@@ -74,24 +130,24 @@ object StaleSklepu {
         if (url.isNullOrBlank()) return false
 
         return runCatching {
-            val uri = android.net.Uri.parse(url)
+            val u = rozbierzUrl(url) ?: return@runCatching false
 
-            if (!uri.isHierarchical) {
+            if (!u.isHierarchical) {
                 return@runCatching false
             }
 
-            if (!uri.scheme.equals("https", ignoreCase = true)) {
+            if (!u.scheme.equals("https", ignoreCase = true)) {
                 return@runCatching false
             }
 
-            val host = uri.host?.lowercase()
+            val host = u.host?.lowercase()
                 ?: return@runCatching false
 
-            if (uri.port != -1 && uri.port != 443) {
+            if (u.port != -1 && u.port != 443) {
                 return@runCatching false
             }
 
-            if (uri.encodedAuthority?.contains('@') == true) {
+            if (u.hasUserInfo) {
                 return@runCatching false
             }
 
@@ -105,7 +161,7 @@ object StaleSklepu {
             } ||
                 host.contains("3dsecure") ||
                 host.startsWith("acs.") ||
-                uri.path.orEmpty().contains("/acs/", ignoreCase = true)
+                u.path.contains("/acs/", ignoreCase = true)
         }.getOrDefault(false)
     }
 

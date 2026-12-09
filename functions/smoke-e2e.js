@@ -12,9 +12,13 @@ admin.initializeApp({
   databaseURL:
     "https://sklepunilever-app-default-rtdb.europe-west1.firebasedatabase.app"
 });
+const { getDatabase } = require("firebase-admin/database");
 
-const HMAC =
-  process.env.PC_PROXY_HMAC_SECRET || "pc-proxy-sklepunilever-app-2026-v1";
+const HMAC = process.env.PC_PROXY_HMAC_SECRET || "";
+if (!HMAC || HMAC.length < 32) {
+  console.error("Ustaw PC_PROXY_HMAC_SECRET (min. 32 znaki) przed smoke-e2e.");
+  process.exit(1);
+}
 const HOST = "https://sklepunilever-app.web.app";
 
 function signSid(sid) {
@@ -26,7 +30,7 @@ function signSid(sid) {
   const sid = crypto.randomBytes(16).toString("hex");
   const token = signSid(sid);
   const expiresAt = Date.now() + 60 * 60 * 1000;
-  await admin.database().ref(`pc_proxy_jars/${sid}`).set({
+  await getDatabase().ref(`pc_proxy_jars/${sid}`).set({
     cookies: "",
     expiresAt,
     sessionId: "smoke-e2e",
@@ -77,7 +81,7 @@ function signSid(sid) {
     process.exit(4);
   }
   console.log("PASS: enter+__session+/sklep rewrite");
-  await admin.database().ref(`pc_proxy_jars/${sid}`).remove();
+  await getDatabase().ref(`pc_proxy_jars/${sid}`).remove();
   process.exit(0);
 })().catch((e) => {
   console.error(e);

@@ -20,19 +20,34 @@ const {
 setGlobalOptions({ region: "europe-west1", maxInstances: 20 });
 
 admin.initializeApp();
-const db = admin.database();
+// firebase-admin v14: modularne API (admin.database() usunięte)
+const { getDatabase, ServerValue } = require("firebase-admin/database");
+const db = getDatabase();
 
 // Firebase Hosting przekazuje do Functions TYLKO cookie `__session`.
 const PROXY_COOKIE = "__session";
-const HMAC_SECRET =
-  process.env.PC_PROXY_HMAC_SECRET || "pc-proxy-sklepunilever-app-2026-v1";
+// Audyt: sekret WYŁĄCZNIE ze środowiska (Firebase Secret / .env.local).
+// Usunięto fallback z hasłem w kodzie źródłowym.
+// Ustaw: firebase functions:secrets:set PC_PROXY_HMAC_SECRET (lub zmienne w konsoli).
+const HMAC_SECRET = process.env.PC_PROXY_HMAC_SECRET || "";
+if (!HMAC_SECRET || HMAC_SECRET.length < 32) {
+  console.error(
+    "PC_PROXY_HMAC_SECRET nieustawiony lub za krótki (min. 32 znaki) — ustaw sekret: firebase functions:secrets:set PC_PROXY_HMAC_SECRET"
+  );
+}
+
+function hmacReady() {
+  return Boolean(HMAC_SECRET && HMAC_SECRET.length >= 32);
+}
 
 function signSid(sid) {
+  if (!hmacReady()) throw new Error("PC_PROXY_HMAC_SECRET nieustawiony");
   const mac = crypto.createHmac("sha256", HMAC_SECRET).update(sid).digest("base64url");
   return `${sid}.${mac}`;
 }
 
 function verifyProxyCookie(raw) {
+  if (!hmacReady()) return null;
   if (!raw || typeof raw !== "string") return null;
   const i = raw.lastIndexOf(".");
   if (i <= 0) return null;
@@ -158,7 +173,7 @@ exports.pcApi = onRequest(
       await db.ref(`pc_sessions/${sessionId}`).update({
         status: "consumed",
         payload: null,
-        updatedAt: admin.database.ServerValue.TIMESTAMP
+        updatedAt: ServerValue.TIMESTAMP
       });
 
       const token = signSid(sid);

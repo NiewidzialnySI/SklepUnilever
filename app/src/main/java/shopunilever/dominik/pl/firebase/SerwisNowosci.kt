@@ -384,13 +384,11 @@ object SerwisNowosci {
             return null
         }
 
-        val deklarowanaLiczba = meta.child("count")
-            .getValue(Int::class.java)
-            ?: return null
-
-        if (deklarowanaLiczba != produkty.size) {
-            return null
-        }
+        // Audyt: NIE odrzucaj całego snapshotu, gdy 1 produkt nie przejdzie walidacji
+        // (np. zmieniony format URL w Magento). Pokazujemy poprawne produkty;
+        // count ignorujemy jako źródło prawdy. Brakuje tylko, gdy żaden produkt
+        // nie przeszedł walidacji (powyższy guard isEmpty).
+        meta.child("count").getValue(Int::class.java)
 
         return SnapshotNowosci(
             schemaVersion = wersja,
@@ -414,12 +412,22 @@ object SerwisNowosci {
 
         val appContext = context.applicationContext
 
-        val uid = uidNadajnika(appContext)
-
+        // Audyt: na świeżej instalacji UID bywa pusty (jeszcze niezapisany),
+        // a stary kod od razu kończył flow stanem BrakDanych — ekran pokazywał
+        // „Brak produktów”, mimo że ekstrakcja w tle właśnie publikowała dane.
+        // Zamiast tego: zaloguj anonimowo, zapisz UID i kontynuuj normalnie.
+        var uid = uidNadajnika(appContext)
         if (uid.isBlank()) {
-            trySend(StanNowosci.BrakDanych)
-            close()
-            return@callbackFlow
+            uid = runCatching {
+                kotlinx.coroutines.runBlocking {
+                    FirebaseSklepik.zalogujAnonimowo(appContext)
+                }
+            }.getOrElse {
+                trySend(StanNowosci.BrakDanych)
+                close()
+                return@callbackFlow
+            }
+            PreferencjeParowania.zapiszUidNadajnika(appContext, uid)
         }
 
         val cache = PreferencjeNowosci.odczytaj(

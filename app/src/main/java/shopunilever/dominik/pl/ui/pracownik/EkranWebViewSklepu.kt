@@ -1135,6 +1135,10 @@ private class StanLogowaniaSklepu(
     }
 
     fun obsluzWiadomosc(json: String) {
+        // Audyt SEC: mostek JS przetwarza wiadomości WYŁĄCZNIE, gdy bieżący URL
+        // WebView jest domeną sklepu (nigdy PayU/banki/obce originy wstrzyknięte
+        // przez skrypty trzecie). Strona płatności nie wymaga mostka.
+        if (!StaleSklepu.czyUrlSklepu(aktualnyUrl)) return
         try {
             val obj = JSONObject(json)
             when (obj.optString("type")) {

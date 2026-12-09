@@ -31,12 +31,18 @@ internal object SzyfrowanePrefs {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-    } catch (_: Exception) {
-        // SEC-04: fallback do nieszyfrowanych prefs — tylko gdy EncryptedSharedPreferences niedostępne
-        android.util.Log.w(
+    } catch (e: Exception) {
+        // SEC-04 (audyt): BEZ fallbacku do jawnych prefs — dane w tym pliku
+        // (kody parowania, UID, dane konta) są wrażliwe. Lepiej odmówić zapisu
+        // głośnym błędem niż po cichu trzymać je plaintextem.
+        android.util.Log.e(
             "SzyfrowanePrefs",
-            "EncryptedSharedPreferences niedostępne dla '$nazwa' — dane zapisane nieszyfrowane!"
+            "EncryptedSharedPreferences niedostępne dla '$nazwa' — odmawiam zapisu nieszyfrowanego.",
+            e
         )
-        context.getSharedPreferences(nazwa, Context.MODE_PRIVATE)
+        throw IllegalStateException(
+            "Nie można utworzyć szyfrowanych preferencji '$nazwa' — odmawiam zapisu jawnego.",
+            e
+        )
     }
 }

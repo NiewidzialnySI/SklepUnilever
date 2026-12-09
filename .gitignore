@@ -18,3 +18,11 @@ keystore/
 *.keystore
 *.jks
 local.properties
+# Artefakty buildów / logi / zrzuty ekranu / cache Firebase (porzadki po audycie)
+*.log
+*.err.log
+build_*.log
+commit_msg.txt
+sklep_screen*.png
+.firebase/
+database.rules.pre-audit-*.json

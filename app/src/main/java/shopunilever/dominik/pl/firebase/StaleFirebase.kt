@@ -1,37 +1,25 @@
 package shopunilever.dominik.pl.firebase
 
+import shopunilever.dominik.pl.BuildConfig
+
 /**
  * Stałe Firebase projektu sklepunilever-app (własny projekt aplikacji Sklep Unilever).
+ *
+ * Wartości są wstrzykiwane przy buildzie z google-services.json do BuildConfig
+ * (patrz app/build.gradle.kts). NIE czytamy local.properties w runtime —
+ * na telefonie ten plik nie istnieje, co powodowało crash:
+ * IllegalStateException: Brak klucza Firebase 'firebase.databaseUrl'...
  */
 object StaleFirebase {
     const val NAZWA_APKI = "sklepUnilever"
 
-    // Klucze Firebase MUSZĄ być w local.properties (nie commitujemy ich do GITa!).
-    // W local.properties dodaj:
-    // firebase.apiKey=AIzaSy...
-    // firebase.appId=1:...
-    // firebase.projectId=sklepunilever-app
-    // firebase.databaseUrl=https://...
-    // firebase.messagingSenderId=...
-    private fun readFirebaseProp(key: String): String {
-        val propsFile = java.io.File(System.getProperty("user.dir"), "local.properties")
-        if (propsFile.isFile) {
-            val props = java.util.Properties()
-            propsFile.inputStream().use { props.load(it) }
-            val v = props.getProperty(key)
-            if (v.isNotBlank()) return v
-        }
-        throw IllegalStateException("Brak klucza Firebase '$key' w local.properties")
-    }
-
-    // Wszystkie wartości Firebase są wymagane i muszą być w local.properties.
-    val API_KEY_ANDROID: String by lazy { readFirebaseProp("firebase.apiKey") }
-    val APP_ID_ANDROID: String by lazy { readFirebaseProp("firebase.appId") }
-    val PROJECT_ID: String by lazy { readFirebaseProp("firebase.projectId") }
-    val AUTH_DOMAIN: String by lazy { readFirebaseProp("firebase.authDomain") }
-    val STORAGE_BUCKET: String by lazy { readFirebaseProp("firebase.storageBucket") }
-    val DATABASE_URL: String by lazy { readFirebaseProp("firebase.databaseUrl") }
-    val MESSAGING_SENDER_ID: String by lazy { readFirebaseProp("firebase.messagingSenderId") }
+    val API_KEY_ANDROID: String = BuildConfig.FIREBASE_API_KEY
+    val APP_ID_ANDROID: String = BuildConfig.FIREBASE_APP_ID
+    val PROJECT_ID: String = BuildConfig.FIREBASE_PROJECT_ID
+    val AUTH_DOMAIN: String = BuildConfig.FIREBASE_AUTH_DOMAIN
+    val STORAGE_BUCKET: String = BuildConfig.FIREBASE_STORAGE_BUCKET
+    val DATABASE_URL: String = BuildConfig.FIREBASE_DATABASE_URL
+    val MESSAGING_SENDER_ID: String = BuildConfig.FIREBASE_MESSAGING_SENDER_ID
 
     const val DLUGOSC_KODU = 8
     const val PREFIX_QR = "SKLEP-UNILEVER:"
@@ -52,8 +40,8 @@ object StaleFirebase {
         const val SHIPMENTS_ARCHIWUM = "shipmentsArchived"
         const val NOWOSCI = "nowosci"
         const val PC_SESSIONS = "pc_sessions"
-        /** @deprecated Zastąpione przez [PC_PAIR_CODES] (8 znaków + wrap AES). */
-        const val PC_PINS = "pc_pins"
+        // pc_pins removed (audit): nieużywany, 6-cyfrowy PIN dawał się brute-force'ować.
+        // Aktywny jest wyłącznie PC_PAIR_CODES (8 znaków + wrap AES + PBKDF2).
         /** Kod 8 znaków z [ALFABET] → sessionId + owinięty klucz AES (PBKDF2). */
         const val PC_PAIR_CODES = "pc_pair_codes"
     }

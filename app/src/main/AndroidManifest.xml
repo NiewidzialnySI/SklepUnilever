@@ -4,11 +4,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- RECEIVE_SMS / READ_SMS / REQUEST_INSTALL_PACKAGES → tylko flavor sideload (Play policy). -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- FOREGROUND_SERVICE_SPECIAL_USE wymaga Android 15+ (API 35). Na starszych ignorowane. -->
+    <!-- Audyt Play: RECEIVE_SMS / READ_SMS / REQUEST_INSTALL_PACKAGES oraz
+         REQUEST_IGNORE_BATTERY_OPTIMIZATIONS + FOREGROUND_SERVICE_SPECIAL_USE
+         (usługa relay SMS) są WYŁĄCZNIE we flavorze sideload. Wersja Play nie
+         deklaruje żadnego z nich — deklaruje je src/sideload/AndroidManifest.xml. -->
 
     <application
         android:name=".AplikacjaSklepu"
@@ -33,14 +32,8 @@
             </intent-filter>
         </activity>
 
-        <service
-            android:name=".tlo.SerwisTlaNadajnika"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Przekazywanie kodów SMS logowania do sparowanych urządzeń rodziny" />
-        </service>
+        <!-- SerwisTlaNadajnika (relay SMS, specialUse) deklarowany WYŁĄCZNIE
+             w src/sideload/AndroidManifest.xml. W wersji Play komponent nie istnieje. -->
 
         <provider
             android:name="androidx.core.content.FileProvider"

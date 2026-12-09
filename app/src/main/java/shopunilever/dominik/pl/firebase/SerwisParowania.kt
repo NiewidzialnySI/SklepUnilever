@@ -166,14 +166,15 @@ object SerwisParowania {
             "receiverNames" to nazwy,
             "receivers" to mapa
         )
-        // Mirror na aktualnym kodzie + wszystkich historycznych tego nadajnika
+        // Mirror na aktualnym kodzie + wszystkich historycznych tego nadajnika.
+        // Audyt: wcześniej odczytywano CAŁY węzeł pairing_codes (katalogowy odczyt) —
+        // teraz iterujemy wyłącznie po lokalnej historii kodów tego nadajnika.
         baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).updateChildren(payload).await()
-        runCatching {
-            val wszystkie = baza.child(StaleFirebase.Sciezki.PAIRING_CODES).get().await()
-            wszystkie.children.forEach { dziecko ->
-                val inny = dziecko.key ?: return@forEach
-                if (inny == kod) return@forEach
-                if (dziecko.child("transmitterUid").getValue(String::class.java) != uid) return@forEach
+        val historiaKodow = PreferencjeParowania.historiaDlaUid(context, uid)
+            .map { it.kod }
+            .filter { it != kod }
+        for (inny in historiaKodow) {
+            runCatching {
                 baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(inny)
                     .updateChildren(payload)
                     .await()
@@ -181,7 +182,13 @@ object SerwisParowania {
         }
     }
 
-    /** Lista wszystkich kodów RTDB — urządzenia z denorm / własnego nadajnika. */
+    /**
+     * Katalog kodów — tylko kody znane temu urządzeniu (lokalna historia + aktualny).
+     * Audyt bezpieczeństwa: wcześniej pobierano CAŁY węzeł `pairing_codes`
+     * (wszystkie kody wszystkich użytkowników) — teraz reguły RTDB zabraniają
+     * katalogowego odczytu, więc budujemy listę z historii zapisanej na telefonie.
+     * Każdy wpis jest doczytywany pojedynczo po kluczu kodu.
+     */
     suspend fun pobierzKatalogKodow(context: Context): List<WpisKataloguKodow> {
         FirebaseSklepik.upewnijSie(context)
         val uidAuth = FirebaseSklepik.zalogujAnonimowo(context)
@@ -190,7 +197,22 @@ object SerwisParowania {
         val baza = FirebaseSklepik.baza(context).reference
         // Najpierw odśwież mirror własnego kodu (żeby katalog miał nazwy)
         runCatching { zsynchronizujPodsumowanieKodu(context) }
-        val snap = baza.child(StaleFirebase.Sciezki.PAIRING_CODES).get().await()
+
+        // Znane kody: aktualny + historia lokalna (bez duplikatów)
+        val znaneKody = LinkedHashSet<String>()
+        kodAktualny.takeIf { it.isNotBlank() }?.let { znaneKody.add(it) }
+        PreferencjeParowania.historia(context).forEach { znaneKody.add(it.kod) }
+
+        // Doczytaj pojedynczo każdy znany kod (reguły pozwalają tylko na wpisy,
+        // do których użytkownik ma uprawnienia: własne / sparowane / po kodzie).
+        val dzieciKatalogu = znaneKody.mapNotNull { kod ->
+            runCatching {
+                baza.child(StaleFirebase.Sciezki.PAIRING_CODES).child(kod).get().await()
+            }.getOrNull()?.takeIf { it.exists() }
+        }
+        val snap = object {
+            val children: List<DataSnapshot> = dzieciKatalogu
+        }
 
         val wlasneReceivers: List<OdbiorcaPolaczony> = runCatching {
             baza.child(StaleFirebase.Sciezki.TRANSMITTERS)
@@ -464,21 +486,22 @@ object SerwisParowania {
         val haslo = PreferencjeKonta.haslo(context)
         if (email.isBlank() || haslo.isBlank()) return
         val kod = PreferencjeParowania.kod(context)
-        // SEC-03: OSTRZEŻENIE — email i hasło zapisywane w Firebase RTDB w formie jawnej!
-        // W produkcji należy je zaszyfrować przed zapisaniem (np. AES-GCM z kluczem z keystore).
-        android.util.Log.w(
-            "SerwisParowania",
-            "SEC-03: Zapisywanie credentials (email/hasło) w Firebase RTDB w formie jawnej! " +
-                "Zaszyfruj przed produkcją."
-        )
+        if (kod.isBlank()) return
+        // SEC-03 (audyt): email+hasło szyfrowane AES-256-GCM kluczem z kodu parowania
+        // (PBKDF2) — do RTDB trafia WYŁĄCZNIE ciphertext. Stary wpis z jawnym polem
+        // "haslo" jest nadpisywany i znika po pierwszej publikacji nową wersją.
+        val enc = SzyfrowanieHasla.szyfruj(email, haslo, kod, uid)
         FirebaseSklepik.baza(context).reference
             .child(StaleFirebase.Sciezki.TRANSMITTERS)
             .child(uid)
             .child("credentials")
             .setValue(
                 mapOf(
-                    "email" to email,
-                    "haslo" to haslo,
+                    "v" to 2,
+                    "alg" to enc.alg,
+                    "iter" to enc.iter,
+                    "salt" to enc.salt,
+                    "enc" to enc.enc,
                     "zaktualizowano" to System.currentTimeMillis(),
                     "syncCode" to kod
                 )
@@ -569,6 +592,20 @@ object SerwisParowania {
             .child("credentials")
             .get()
             .await()
+        // SEC-03 (audyt): nowy format v2 — ciphertext odwijany kodem parowania
+        // (rodzina zna kod z QR). Stary format (jawne email/haslo) czytamy tylko
+        // awaryjnie, żeby urządzenia z wersjami <30 nie straciły dostępu;
+        // nadajnik z nową wersją nadpisze wpis formatem v2 przy kolejnej publikacji.
+        val v = snap.child("v").getValue(Int::class.java) ?: 0
+        if (v >= 2) {
+            val enc = snap.child("enc").getValue(String::class.java).orEmpty()
+            val salt = snap.child("salt").getValue(String::class.java).orEmpty()
+            val kod = PreferencjeOdbiorcy.kod(context)
+            if (enc.isBlank() || salt.isBlank() || kod.isBlank()) return null
+            val para = SzyfrowanieHasla.odszyfruj(enc, salt, kod, tx) ?: return null
+            if (para.first.isBlank() || para.second.isBlank()) return null
+            return DaneLogowaniaZdalne(para.first, para.second)
+        }
         val email = snap.child("email").getValue(String::class.java).orEmpty()
         val haslo = snap.child("haslo").getValue(String::class.java).orEmpty()
         if (email.isBlank() || haslo.isBlank()) return null

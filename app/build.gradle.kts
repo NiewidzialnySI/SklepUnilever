@@ -1,4 +1,5 @@
 import java.util.Properties
+import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.android.application)
@@ -9,17 +10,46 @@ plugins {
 android {
     namespace = "shopunilever.dominik.pl"
     compileSdk {
-        version = release(37)
+        version = release(36)
     }
 
     defaultConfig {
         applicationId = "shopunilever.dominik.pl"
         minSdk = 26
-        targetSdk = 37
-        versionCode = 25
-        versionName = "1.0.24"
+        // 36 = wymog Play (2026). 34 bylby odrzucony, 37 powodowal problemy na urzadzeniach.
+        targetSdk = 36
+        versionCode = 31
+        versionName = "1.0.30"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // --- Firebase: wartosci z google-services.json -> BuildConfig ---
+        // Wczesniej StaleFirebase czytal local.properties w runtime (pliku nie ma na telefonie)
+        // -> crash "Brak klucza Firebase 'firebase.databaseUrl' w local.properties".
+        val gsFile = file("google-services.json")
+        val gs = JsonSlurper().parse(gsFile) as Map<*, *>
+        val projectInfo = gs["project_info"] as Map<*, *>
+        val gsProjectId = projectInfo["project_id"]?.toString().orEmpty()
+        val gsProjectNumber = projectInfo["project_number"]?.toString().orEmpty()
+        val gsStorageBucket = projectInfo["storage_bucket"]?.toString().orEmpty()
+        val gsDatabaseUrl = projectInfo["firebase_url"]?.toString().orEmpty()
+        val gsClients = gs["client"] as? List<*>
+        val gsClient = (gsClients?.firstOrNull() as? Map<*, *>) ?: emptyMap<Any, Any>()
+        val clientInfo = gsClient["client_info"] as? Map<*, *> ?: emptyMap<Any, Any>()
+        val mobilesdkAppId = (clientInfo["mobilesdk_app_id"] as? String).orEmpty()
+        val apiKeys = gsClient["api_key"] as? List<*>
+        val gsApiKey = ((apiKeys?.firstOrNull() as? Map<*, *>)?.get("current_key") as? String).orEmpty()
+
+        fun fbField(name: String, value: String) {
+            buildConfigField("String", name, "\"" + value.replace("\"", "\\\"") + "\"")
+        }
+        fbField("FIREBASE_API_KEY", gsApiKey)
+        fbField("FIREBASE_APP_ID", mobilesdkAppId)
+        fbField("FIREBASE_PROJECT_ID", gsProjectId)
+        fbField("FIREBASE_AUTH_DOMAIN", if (gsProjectId.isNotEmpty()) "$gsProjectId.firebaseapp.com" else "")
+        fbField("FIREBASE_STORAGE_BUCKET", gsStorageBucket)
+        fbField("FIREBASE_DATABASE_URL", gsDatabaseUrl)
+        fbField("FIREBASE_MESSAGING_SENDER_ID", gsProjectNumber)
 
         buildConfigField(
             "String",
@@ -97,9 +127,11 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // WYLACZONE: optimization R8 przemianowywala klasy kotlin.text.* ->
+            // IllegalAccessError: Class kotlin.text.h extended by class nn1 is inaccessible
+            // (crash przy starcie FirebaseApp.<clinit> na urzadzeniach z Play).
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }

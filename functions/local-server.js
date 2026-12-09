@@ -20,8 +20,15 @@ const {
 } = require("./rewrite");
 
 const PORT = Number(process.env.PORT || 8787);
-const HMAC_SECRET =
-  process.env.PC_PROXY_HMAC_SECRET || "pc-proxy-sklepunilever-app-2026-v1";
+// Audyt: sekret WYŁĄCZNIE ze środowiska (brak hasła w kodzie). Lokalnie: ustaw zmienną
+// PC_PROXY_HMAC_SECRET w functions/.env.local (plik ignorowany przez git).
+const HMAC_SECRET = process.env.PC_PROXY_HMAC_SECRET || "";
+if (!HMAC_SECRET || HMAC_SECRET.length < 32) {
+  console.error(
+    "PC_PROXY_HMAC_SECRET nieustawiony lub za krótki (min. 32 znaki) — ustaw go w functions/.env.local"
+  );
+  process.exit(1);
+}
 const RTDB_URL =
   process.env.RTDB_URL ||
   "https://sklepunilever-app-default-rtdb.europe-west1.firebasedatabase.app";

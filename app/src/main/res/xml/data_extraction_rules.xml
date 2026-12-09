@@ -1,19 +1,23 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+﻿<?xml version="1.0" encoding="utf-8"?><!--
+   Audyt: allowBackup="false" jest glowna ochrona; reguly ponizej jawnie
+   wykluczaja wrazliwe prefs z backupu chmurowego i transferu na nowe urzadzenie
+   (nowe urzadzenie i tak nie ma kluczy Keystore, wiec backup jest bezuzyteczny).
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="sklep_konto_secure.xml" />
+        <exclude domain="sharedpref" path="sklep_parowanie_secure.xml" />
+        <exclude domain="sharedpref" path="sklep_odbiorca_secure.xml" />
+        <exclude domain="sharedpref" path="sklep_nowosci.xml" />
+        <exclude domain="sharedpref" path="sklep_koszyki.xml" />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="sklep_konto_secure.xml" />
+        <exclude domain="sharedpref" path="sklep_parowanie_secure.xml" />
+        <exclude domain="sharedpref" path="sklep_odbiorca_secure.xml" />
+        <exclude domain="sharedpref" path="sklep_nowosci.xml" />
+        <exclude domain="sharedpref" path="sklep_koszyki.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>
