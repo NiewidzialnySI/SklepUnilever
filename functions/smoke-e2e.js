@@ -71,6 +71,18 @@ function signSid(sid) {
     { encoding: "utf8", stdio: ["ignore", "inherit", "inherit"] }
   );
 
+  // Kontrola sekcji koszyka przez proxy (powinna wymagać sesji, nie 500).
+  const sectionOut = execFileSync(
+    "curl.exe",
+    ["-s", "-o", "-", "-w", "\n%{http_code}", "-b", jarFile, `${HOST}/sklep/customer/section/load/`],
+    { encoding: "utf8" }
+  );
+  console.log("section-load:", sectionOut.split("\n").slice(-2).join(" "));
+  if (/pcProxy|Proxy error/i.test(sectionOut) && !/401|403/.test(sectionOut)) {
+    console.error("FAIL: section/load przez proxy zwrócił błąd serwera");
+    process.exit(5);
+  }
+
   const html = fs.readFileSync(htmlFile, "utf8");
   if (html.includes("Brak sesji proxy")) {
     console.error("FAIL: still no session after enter");

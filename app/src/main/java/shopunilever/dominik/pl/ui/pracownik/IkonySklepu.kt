@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.dp
 /** Własna ikona wyjścia ze sklepu (drzwi + strzałka). */
 val IkonaWyjsciaSklepu: ImageVector
     get() {
-        if (_ikonaWyjscia != null) return _ikonaWyjscia!!
-        _ikonaWyjscia = ImageVector.Builder(
+        _ikonaWyjscia?.let { return it }
+        val built = ImageVector.Builder(
             name = "WyjscieSklepu",
             defaultWidth = 24.dp,
             defaultHeight = 24.dp,
@@ -60,7 +60,8 @@ val IkonaWyjsciaSklepu: ImageVector
                 lineTo(17.2f, 15.2f)
             }
         }.build()
-        return _ikonaWyjscia!!
+        _ikonaWyjscia = built
+        return built
     }
 
 private var _ikonaWyjscia: ImageVector? = null

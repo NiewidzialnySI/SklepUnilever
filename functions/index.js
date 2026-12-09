@@ -24,6 +24,7 @@ const cookie = {
   serialize: serializeCookieOld
 };
 const admin = require("firebase-admin");
+const { getAuth } = require("firebase-admin/auth");
 const { onRequest } = require("firebase-functions/v2/https");
 const { setGlobalOptions } = require("firebase-functions/v2");
 const { defineSecret } = require("firebase-functions/params");
@@ -178,6 +179,25 @@ exports.pcApi = onRequest(
       res.status(400).json({ error: "missing_fields" });
       return;
     }
+
+    // Audyt SEC: wymagaj zweryfikowanego tokenu Firebase właściciela sesji PC.
+    // Strona PC wysyła idToken w body; akceptujemy też Authorization: Bearer.
+    const authHeader = String(req.headers.authorization || "");
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const idToken = String(body.idToken || bearer || "").trim();
+    if (!idToken) {
+      res.status(401).json({ error: "unauthorized" });
+      return;
+    }
+    let callerUid;
+    try {
+      const decoded = await getAuth().verifyIdToken(idToken);
+      callerUid = decoded.uid;
+    } catch (e) {
+      console.error("pcApi verifyIdToken", e && (e.code || e.message));
+      res.status(401).json({ error: "unauthorized" });
+      return;
+    }
     if (cookies.length > 16000) {
       res.status(400).json({ error: "cookies_too_large" });
       return;
@@ -191,6 +211,11 @@ exports.pcApi = onRequest(
       }
       const st = snap.child("status").val();
       const expiresAt = Number(snap.child("expiresAt").val() || 0);
+      const ownerUid = snap.child("pcUid").val() || snap.child("transmitterUid").val() || "";
+      if (ownerUid && callerUid !== ownerUid) {
+        res.status(403).json({ error: "forbidden" });
+        return;
+      }
       if (st !== "ready") {
         res.status(409).json({ error: "not_ready", status: st });
         return;
@@ -217,8 +242,9 @@ exports.pcApi = onRequest(
         shopPath: `${PROXY_PREFIX}/enter?t=${encodeURIComponent(token)}`
       });
     } catch (e) {
-      console.error("pcApi", e);
-      res.status(500).json({ error: "server" });
+      const requestId = crypto.randomBytes(6).toString("hex");
+      console.error("pcApi", requestId, e && (e.code || e.message));
+      res.status(500).json({ error: "server", requestId });
     }
   }
 );
@@ -420,6 +446,8 @@ exports.pcProxy = onRequest(
 
       const noStore =
         /section\/load|customer\/section/i.test(pathOnlyTarget) ||
+        /cart\/add/i.test(pathOnlyTarget) ||
+        /checkout\/cart\/?$/i.test(pathOnlyTarget) ||
         /json/i.test(ct);
       res.setHeader(
         "Cache-Control",

@@ -386,7 +386,12 @@ private fun czyPoprawnaWiadomoscJs(dane: String): Boolean {
 
             "KOSZYK_DODANO" -> {
                 obj.opt("sukces") is Boolean &&
-                    tekst("info", 256)
+                    tekst("info", 256) &&
+                    (!obj.has("licznik") || obj.opt("licznik") is Number)
+            }
+
+            "KOSZYK_ODSWIEZONY" -> {
+                (!obj.has("licznik") || obj.opt("licznik") is Number)
             }
 
             "KOSZYK_EXPORT" -> {
@@ -478,7 +483,7 @@ private class StanLogowaniaSklepu(
     /** Cooldown po nieudanym / wczesnym Zaloguj — nie wstrzykuj hasła zanim captcha zdąży wrócić. */
     private val hasloPonowOdMs = AtomicLong(0L)
     val oczekujeEksportuKoszyka = AtomicBoolean(false)
-    private val kolejkaDodawania = ArrayDeque<String>()
+    private val kolejkaDodawania = ArrayDeque<PozycjaKoszyka>()
     private val dodawanieTrwa = AtomicBoolean(false)
     private val oczekujeDodaniaDoKoszyka = AtomicBoolean(false)
     private val ciasteczkaWstrzykniete = AtomicBoolean(false)
@@ -661,6 +666,9 @@ private class StanLogowaniaSklepu(
 
     private val pominięteProdukty = mutableListOf<String>()
     private var aktualnyProduktUrl: String = ""
+
+    @Volatile
+    private var aktualnaIloscDoDodania: Int = 1
     /** Żeby nie wstrzykiwać skryptu dodawania przy każdym iframe/onPageFinished. */
     private val skryptDodawaniaWstrzykniety = AtomicBoolean(false)
     private var awariaDodawania: Runnable? = null
@@ -673,7 +681,8 @@ private class StanLogowaniaSklepu(
         toast("Zbieram produkty z koszyka…")
         wstrzyknij(SkryptySklepu.MOSTEK)
         wstrzyknij(SkryptyKoszyka.EKSPORT)
-        // Awaria: jeśli JS nic nie odesłał, otwórz stronę koszyka i spróbuj ponownie
+        // Pusty eksport z mini-carta bywa fałszywy (sekcja cart jeszcze się
+        // nie wyrenderowała) — fallback: strona koszyka + drugi eksport.
         webView?.postDelayed({
             if (!oczekujeEksportuKoszyka.get()) return@postDelayed
             webView?.loadUrl(SkryptyKoszyka.URL_KOSZYKA)
@@ -683,30 +692,51 @@ private class StanLogowaniaSklepu(
                     wstrzyknij(SkryptyKoszyka.EKSPORT)
                 }
             }, 1200)
-        }, 2000)
+        }, 6000)
     }
 
     fun otworzKoszykSklepu() {
-        webView?.loadUrl(SkryptyKoszyka.URL_KOSZYKA)
+        val wv = webView ?: return
+        // Najpierw wymuś świeżą sekcję cart (inaczej minicart ma stary licznik),
+        // potem pokaż stronę koszyka — bez tego "nie odświeża po dodaniu".
+        wstrzyknij(SkryptySklepu.MOSTEK)
+        wstrzyknij(SkryptyKoszyka.ODŚWIEŻ_SEKCJĘ_KOSZYKA)
+        wv.postDelayed({ wv.loadUrl(SkryptyKoszyka.URL_KOSZYKA) }, 700L)
     }
 
-    fun dodajZapisaneDoKoszyka(pozycje: List<PozycjaKoszyka>) {
+    /** Po ręcznym dodaniu (przycisk Magento) — pokaż świeże pozycje. */
+    fun odswiezWidokKoszyka() {
+        wstrzyknij(SkryptySklepu.MOSTEK)
+        wstrzyknij(SkryptyKoszyka.ODŚWIEŻ_SEKCJĘ_KOSZYKA)
+    }
+
+    fun dodajZapisaneDoKoszyka(pozycjeBazowe: List<PozycjaKoszyka>) {
         if (dodawanieTrwa.get()) {
             toast("Dodawanie już trwa…")
             return
         }
-        val urlki = pozycje.map { it.url.trim() }
-            .filter(::czyBezpiecznyUrlProduktu)
-            .distinct()
-        if (urlki.isEmpty()) {
+        // Agreguj po URL (dawniej distinct() gubił ilosc > 1 i duplikaty pozycji).
+        val byUrl = LinkedHashMap<String, PozycjaKoszyka>()
+        for (p in pozycjeBazowe) {
+            val url = p.url.trim()
+            if (!czyBezpiecznyUrlProduktu(url)) continue
+            val istniejaca = byUrl[url]
+            byUrl[url] = if (istniejaca == null) {
+                p.copy(ilosc = p.ilosc.coerceIn(1, 10000))
+            } else {
+                istniejaca.copy(ilosc = (istniejaca.ilosc + p.ilosc.coerceIn(1, 10000)).coerceAtMost(10000))
+            }
+        }
+        val pozycje = byUrl.values.toList()
+        if (pozycje.isEmpty()) {
             toast("Brak linków produktów — nie da się dodać automatycznie")
             return
         }
         kolejkaDodawania.clear()
-        kolejkaDodawania.addAll(urlki)
+        kolejkaDodawania.addAll(pozycje)
         pominięteProdukty.clear()
         dodawanieTrwa.set(true)
-        toast("Dodaję ${urlki.size} produkt(ów) do koszyka…")
+        toast("Dodaję ${pozycje.size} produkt(ów) do koszyka…")
         nastepnyProduktZKolejki()
     }
 
@@ -723,8 +753,8 @@ private class StanLogowaniaSklepu(
         if (!dodawanieTrwa.get()) return
         anulujAwariaDodawania()
         skryptDodawaniaWstrzykniety.set(false)
-        val url = kolejkaDodawania.pollFirst()
-        if (url == null) {
+        val pozycja = kolejkaDodawania.pollFirst()
+        if (pozycja == null) {
             dodawanieTrwa.set(false)
             oczekujeDodaniaDoKoszyka.set(false)
             val pominięte = pominięteProdukty.toList()
@@ -735,11 +765,13 @@ private class StanLogowaniaSklepu(
                         if (pominięte.size > 2) "…" else ""
                 )
             } else {
-                toast("Gotowe — otwieram koszyk")
+                toast("Gotowe — odświeżam koszyk")
             }
-            wv.loadUrl(SkryptyKoszyka.URL_KOSZYKA)
+            // Odśwież sekcję cart i pokaż stronę koszyka (nie stary snapshot).
+            otworzKoszykSklepu()
             return
         }
+        val url = pozycja.url.trim()
         if (!czyBezpiecznyUrlProduktu(url)) {
             pominięteProdukty.add("Nieprawidłowy adres produktu")
             nastepnyProduktZKolejki()
@@ -749,14 +781,18 @@ private class StanLogowaniaSklepu(
         oczekujeDodaniaDoKoszyka.set(true)
         // Klik dopiero po onPageFinished + retry w JS (nie na ślepo po 1,4 s)
         wv.loadUrl(url)
+        val bezpiecznaIlosc = pozycja.ilosc.coerceIn(1, 10000)
+        aktualnaIloscDoDodania = bezpiecznaIlosc
         val awaria = Runnable {
             if (oczekujeDodaniaDoKoszyka.compareAndSet(true, false)) {
                 Log.w(TAG_LOGIN, "Timeout dodawania produktu do koszyka")
+                pominięteProdukty.add("timeout")
                 nastepnyProduktZKolejki()
             }
         }
         awariaDodawania = awaria
-        wv.postDelayed(awaria, 16_000L)
+        // JS: do 18 s na klik + do 10 s na potwierdzenie Magento.
+        wv.postDelayed(awaria, 30_000L)
     }
 
     /** Wywołane z onPageFinished — strona produktu musi się załadować zanim klikniemy. */
@@ -777,10 +813,16 @@ private class StanLogowaniaSklepu(
         wstrzyknij(SkryptySklepu.MOSTEK)
         // Reset flagi z poprzedniego produktu (ten sam WebView / window)
         wstrzyknij("window.__sklepikDodajeTeraz = false; true;")
+        val ilosc = aktualnaIloscDoDodania.coerceIn(1, 10000)
+        val skrypt = if (ilosc > 1) {
+            SkryptyKoszyka.skryptKliknijDodajZIloscia(ilosc)
+        } else {
+            SkryptyKoszyka.KLIKNIJ_DODAJ_DO_KOSZYKA
+        }
         // Krótka pauza: Magento dokłada widgety tuż po onPageFinished
         webView?.postDelayed({
             if (!dodawanieTrwa.get() || !oczekujeDodaniaDoKoszyka.get()) return@postDelayed
-            wstrzyknij(SkryptyKoszyka.KLIKNIJ_DODAJ_DO_KOSZYKA)
+            wstrzyknij(skrypt)
         }, 600L)
     }
 
@@ -788,8 +830,18 @@ private class StanLogowaniaSklepu(
         if (!oczekujeDodaniaDoKoszyka.compareAndSet(true, false)) return
         anulujAwariaDodawania()
         skryptDodawaniaWstrzykniety.set(false)
-        // Daj czas na AJAX Magento przed następnym produktem
-        webView?.postDelayed({ nastepnyProduktZKolejki() }, 1200L)
+        // Daj czas na AJAX Magento + wymuś świeży licznik koszyka.
+        odswiezWidokKoszyka()
+        webView?.postDelayed({ nastepnyProduktZKolejki() }, 2600L)
+    }
+
+    /** Przejście na stronę koszyka Magento = potwierdzenie dodania (fallback). */
+    fun poWejsciuNaStroneKoszyka(url: String?) {
+        if (!dodawanieTrwa.get() || !oczekujeDodaniaDoKoszyka.get()) return
+        val u = url?.lowercase().orEmpty()
+        if (u.contains("/checkout/cart")) {
+            poDodaniuDoKoszyka()
+        }
     }
 
     private fun synchroPcMirror() {
@@ -1030,6 +1082,8 @@ private class StanLogowaniaSklepu(
 
         wstrzyknij(SkryptySklepu.MOSTEK)
         wstrzyknij(SkryptySklepu.RESPONSYWNOSC)
+        // Po ręcznym "Dodaj do koszyka" Magento ma odświeżyć sekcję cart/minicart.
+        wstrzyknij(SkryptyKoszyka.OBSERWATOR_DODAWANIA)
 
         // FEAT_SKLEP_DARK_V1 — tylko gdy użytkownik włączył ciemny (domyślnie jasny).
         // Retry poza opoznij() — to pomija zadania gdy zalogowany+GOTOWE,
@@ -1053,6 +1107,8 @@ private class StanLogowaniaSklepu(
 
         // Auto-dodawanie z zapisanych koszyków — zawsze po pełnym load, nie na timerze
         sprobujDodacPoZaladowaniuStrony(url)
+        // Magento po dodaniu może przekierować na stronę koszyka = potwierdzenie.
+        poWejsciuNaStroneKoszyka(url)
 
         if (zalogowany.get()) {
             ukryjNakladke = true
@@ -1144,8 +1200,22 @@ private class StanLogowaniaSklepu(
             when (obj.optString("type")) {
                 "KOSZYK_EXPORT" -> {
                     // Tylko gdy użytkownik kliknął „Zapisz” (flaga ustawiona)
-                    if (!oczekujeEksportuKoszyka.getAndSet(false)) return
+                    if (!oczekujeEksportuKoszyka.get()) return
                     val arr = obj.optJSONArray("pozycje") ?: JSONArray()
+                    val pusty = obj.optBoolean("czyPusty", arr.length() == 0)
+                    val licznik = if (obj.has("licznik")) obj.optInt("licznik", -1) else -1
+                    // Pusty eksport z mini-carta może być fałszywy (sekcja cart
+                    // jeszcze się renderuje) — nie zatwierdzaj od razu; fallback
+                    // w zapiszAktualnyKoszyk otworzy stronę koszyka i ponowi.
+                    if (arr.length() == 0 && pusty) {
+                        val naStronieKoszyka = aktualnyUrl.lowercase().contains("/checkout/cart")
+                        val info = obj.optString("info")
+                        if (!naStronieKoszyka && info != "PUSTY_KOSZYK") return
+                        if (licznik > 0 && !naStronieKoszyka) return
+                        oczekujeEksportuKoszyka.set(false)
+                    } else {
+                        if (!oczekujeEksportuKoszyka.getAndSet(false)) return
+                    }
                     val pozycje = buildList {
                         for (i in 0 until arr.length()) {
                             val p = arr.optJSONObject(i) ?: continue
@@ -1178,18 +1248,40 @@ private class StanLogowaniaSklepu(
                 }
 
                 "KOSZYK_DODANO" -> {
-                    val sukces = obj.optBoolean("sukces", true)
+                    val sukces = obj.optBoolean("sukces", false)
                     val info = obj.optString("info")
-                    if (!sukces && info in setOf("BRAK_PRODUKTU", "BRAK_PRZYCISKU", "STRONA_404")) {
+                    if (!sukces && info in setOf(
+                            "BRAK_PRODUKTU", "BRAK_PRZYCISKU", "STRONA_404",
+                            "BRAK_POTWIERDZENIA", "SKIP_DUP"
+                        )
+                    ) {
                         val skrot = aktualnyProduktUrl
                             .substringAfterLast('/')
                             .substringBefore('?')
                             .ifBlank { "produkt" }
                         pominięteProdukty.add(skrot)
                     }
-                    if (info != "SKIP_DUP") {
+                    // Sukces tylko po potwierdzeniu Magento (tekst licznika/komunikat)
+                    // albo po przejściu na stronę koszyka — patrz poWejsciuNaStroneKoszyka.
+                    if (sukces) {
                         poDodaniuDoKoszyka()
+                    } else if (info in setOf(
+                            "BRAK_PRODUKTU", "BRAK_PRZYCISKU", "STRONA_404",
+                            "BRAK_POTWIERDZENIA"
+                        )
+                    ) {
+                        // Jawna porażka — przejdź dalej bez czekania na timeout 30 s.
+                        if (oczekujeDodaniaDoKoszyka.compareAndSet(true, false)) {
+                            anulujAwariaDodawania()
+                            skryptDodawaniaWstrzykniety.set(false)
+                            webView?.postDelayed({ nastepnyProduktZKolejki() }, 800L)
+                        }
                     }
+                    return
+                }
+
+                "KOSZYK_ODSWIEZONY" -> {
+                    // Sekcja cart odświeżona — licznik jest aktualny; nic więcej nie trzeba.
                     return
                 }
 

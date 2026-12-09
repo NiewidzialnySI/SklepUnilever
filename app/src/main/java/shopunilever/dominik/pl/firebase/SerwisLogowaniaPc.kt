@@ -15,6 +15,7 @@ import java.security.SecureRandom
  */
 object SerwisLogowaniaPc {
 
+    private const val TAG = "LOGGING_IN"
     /** Copilot CRYPTO: TTL 5 min. */
     private const val TTL_MS = 5L * 60L * 1000L
     private val random = SecureRandom()
@@ -264,10 +265,12 @@ object SerwisLogowaniaPc {
     }
 
     suspend fun oznaczConsumed(context: Context, sessionId: String) {
+        // Audyt: bez error() — sesję consumed oznacza wyłącznie PC (po zastosowaniu
+        // cookies) oraz funkcja pcApi. Tutaj tylko walidacja + no-op z logiem.
         require(sessionId.isNotBlank()) { "Brak identyfikatora sesji PC" }
-        error(
-            "Sesję może oznaczyć jako consumed wyłącznie PC " +
-                "po potwierdzonym zastosowaniu cookies."
+        android.util.Log.w(
+            TAG,
+            "oznaczConsumed z aplikacji pominięte (consumed ustawia PC/pcApi)"
         )
     }
 

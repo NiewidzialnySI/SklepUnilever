@@ -405,8 +405,8 @@ fun ArkuszLogowaniaPc(
                 }
             }
 
-            if (bladQr != null) {
-                Text(text = bladQr!!, color = PinBlad, fontSize = 13.sp)
+            bladQr?.let { bladTekst ->
+                Text(text = bladTekst, color = PinBlad, fontSize = 13.sp)
             }
             Spacer(Modifier.height(4.dp))
         }

@@ -134,9 +134,9 @@ fun DialogDanychSluzbowych(
                 shape = RoundedCornerShape(14.dp)
             )
 
-            if (blad != null) {
+            blad?.let { bladTekst ->
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(text = blad!!, color = Color(0xFFF87171), fontSize = 12.sp)
+                Text(text = bladTekst, color = Color(0xFFF87171), fontSize = 12.sp)
             }
 
             Spacer(modifier = Modifier.height(18.dp))

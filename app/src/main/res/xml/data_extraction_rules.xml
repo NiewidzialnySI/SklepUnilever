@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?><!--
+<?xml version="1.0" encoding="utf-8"?><!--
    Audyt: allowBackup="false" jest glowna ochrona; reguly ponizej jawnie
    wykluczaja wrazliwe prefs z backupu chmurowego i transferu na nowe urzadzenie
    (nowe urzadzenie i tak nie ma kluczy Keystore, wiec backup jest bezuzyteczny).

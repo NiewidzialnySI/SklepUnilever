@@ -565,8 +565,9 @@ private fun ObrazProduktuNowosci(
     ) {
         when {
             bitmap != null -> {
+                val bmp = bitmap ?: return@Box
                 Image(
-                    bitmap = bitmap!!.asImageBitmap(),
+                    bitmap = bmp.asImageBitmap(),
                     contentDescription = produkt.nazwa,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -877,7 +878,7 @@ private fun WierszPorownaniaCeny(
                             cenaSklepuGrosze = produkt.cenaGrosze,
                             ranking = ranking ?: RankingCen(oferty = emptyList()),
                             ladowanie = ladowaniePelne &&
-                                (ranking == null || ranking!!.oferty.isEmpty())
+                                (ranking?.oferty?.isEmpty() ?: true)
                         )
                     }
                 }

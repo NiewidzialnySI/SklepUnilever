@@ -418,15 +418,16 @@ object SerwisNowosci {
         // Zamiast tego: zaloguj anonimowo, zapisz UID i kontynuuj normalnie.
         var uid = uidNadajnika(appContext)
         if (uid.isBlank()) {
-            uid = runCatching {
-                kotlinx.coroutines.runBlocking {
-                    FirebaseSklepik.zalogujAnonimowo(appContext)
-                }
-            }.getOrElse {
+            // Audyt: bez runBlocking (blokował wątek kolekcji). Logowanie anonimowe
+            // w tle korutyny flows; po sukcesie kontynuujemy normalnie.
+            val uidPobrany = try {
+                FirebaseSklepik.zalogujAnonimowo(appContext)
+            } catch (_: Exception) {
                 trySend(StanNowosci.BrakDanych)
                 close()
                 return@callbackFlow
             }
+            uid = uidPobrany
             PreferencjeParowania.zapiszUidNadajnika(appContext, uid)
         }
 

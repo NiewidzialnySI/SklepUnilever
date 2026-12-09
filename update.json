@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "1.0.24",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.24/sklep-unilever-v1.0.24.apk",
-  "changelog": "Fix: podpis APK (ten sam klucz co 1.0.21); auto-koszyk; stary kod SMS znajomego."
+  "versionCode": 33,
+  "versionName": "1.0.32",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.32/sklep-unilever-v1.0.32.apk",
+  "changelog": "Fix odświeżania koszyka po dodaniu produktu: potwierdzenie Magento, wymuszone section/load, odporny eksport koszyka; proxy PC boot6."
 }

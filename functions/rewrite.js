@@ -287,7 +287,8 @@ function rewriteBodyText(text, bridge) {
       `var isCheckout=/^\\/sklep\\/checkout(?:\\/|$)/.test(location.pathname||"");` +
       `var didClear=false;` +
       // boot4: section_data_ids={} + pusty LS = Magento NIE ładuje cart; reload dopiero po mageReady
-      `try{if(!sessionStorage.getItem("pc_proxy_boot5")){localStorage.removeItem("mage-cache-storage");localStorage.removeItem("mage-cache-storage-section-invalidation");sessionStorage.removeItem("mage-cache-storage");sessionStorage.setItem("pc_proxy_boot5","1");didClear=true;}}catch(e){}` +
+      // boot6: jednorazowe czyszczenie przy przejściu z boot5 (stary cache koszyka).
+      `try{if(!sessionStorage.getItem("pc_proxy_boot6")){localStorage.removeItem("mage-cache-storage");localStorage.removeItem("mage-cache-storage-section-invalidation");sessionStorage.removeItem("mage-cache-storage");sessionStorage.setItem("pc_proxy_boot6","1");didClear=true;}}catch(e){}` +
       `function setC(n,v){if(v==null||v==="")return;document.cookie=n+"="+encodeURIComponent(v)+"; path=/; Secure; SameSite=Lax";}` +
       `function delC(n){document.cookie=n+"=; path=/; Max-Age=0; Secure; SameSite=Lax";}` +
       `setC("form_key",fk);setC("mage-cache-sessid",mcs||"true");` +
@@ -325,19 +326,29 @@ function rewriteBodyText(text, bridge) {
       `}catch(e){if(tryN<80)setTimeout(function(){reloadCart(tryN+1);},300);}},function(){if(tryN<80)setTimeout(function(){reloadCart(tryN+1);},300);});` +
       `}catch(e){if(tryN<80)setTimeout(function(){reloadCart(tryN+1);},250);}}` +
       `syncFk();fixMageInit(document);patchCheckoutConfig();` +
-      `function scheduleCartReload(){if(isCheckout)return;setTimeout(function(){reloadCart(0);},500);setTimeout(function(){reloadCart(0);},2000);setTimeout(function(){reloadCart(0);},4500);}` +
+      `var isCartPage=/^\\/sklep\\/checkout\\/cart\\/?$/.test(location.pathname||"");` +
+      `function scheduleCartReload(){if(isCheckout&&!isCartPage)return;setTimeout(function(){reloadCart(0);},500);setTimeout(function(){reloadCart(0);},2000);setTimeout(function(){reloadCart(0);},4500);}` +
       // Audyt koszyka: reload MUSI iść na KAŻDEJ stronie (nie tylko przy didClear),
       // inaczej minicart pokazuje starą liczbę z localStorage.
       `document.addEventListener("DOMContentLoaded",function(){syncFk();fixMageInit(document);patchCheckoutConfig();scheduleCartReload();});` +
       `if(document.readyState!=="loading"){scheduleCartReload();}` +
+      // Po udanym cart/add (XHR/fetch) odśwież sekcję cart od razu — harmonogram
+      // 500/2000/4500 ms nie łapie dodania późniejszego niż ostatnia próba.
+      `function czyCartAdd(u){try{return !!u&&(String(u).indexOf("/checkout/cart/add")>=0||String(u).indexOf("/cart/add")>=0);}catch(e){return false;}}` +
+      `document.addEventListener("click",function(ev){try{var t=ev.target;var b=t&&t.closest&&t.closest('button.action.tocart, button[data-role="tocart"], a.action.tocart');if(!b)b=t&&t.closest&&t.closest('form[data-role="tocart-form"] button[type="submit"], form#product_addtocart_form button[type="submit"]');if(!b)return;setTimeout(function(){reloadCart(0);},1200);setTimeout(function(){reloadCart(0);},3000);}catch(e){}},true);` +
       // poza checkout: jeśli brak cart.data_id w LS — dociągnij (też po add-to-cart / nawigacji)
       `if(!isCheckout){setTimeout(function(){try{var raw=localStorage.getItem("mage-cache-storage");var o=raw?JSON.parse(raw):{};if(!o.cart||o.cart.data_id==null){reloadCart(0);}}catch(e){reloadCart(0);}},3500);}` +
       `var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){` +
-      `arguments[1]=fix(u);return xo.apply(this,arguments);};` +
+      `var origUrl=u;arguments[1]=fix(u);` +
+      `if(czyCartAdd(origUrl)){try{this.addEventListener("load",function(){try{if(this.status>=200&&this.status<400){reloadCart(0);}}catch(e){}});}catch(e){}}` +
+      `return xo.apply(this,arguments);};` +
       `if(window.fetch){var _f=window.fetch;window.fetch=function(i,init){` +
+      `var origFetchUrl=(typeof i==="string")?i:(i&&i.url);` +
       `if(typeof i==="string")i=fix(i);` +
       `else if(i&&typeof i.url==="string")i=new Request(fix(i.url),i);` +
-      `return _f.call(this,i,init);};}` +
+      `var fp=_f.call(this,i,init);` +
+      `if(czyCartAdd(origFetchUrl)&&fp&&typeof fp.then==="function"){fp.then(function(r){try{if(r&&r.status>=200&&r.status<400)reloadCart(0);}catch(e){}}).catch(function(){});}` +
+      `return fp;};}` +
       `document.addEventListener("click",function(ev){` +
       `var btn=ev.target&&ev.target.closest&&ev.target.closest("[data-role=\\"proceed-to-checkout\\"]");` +
       `if(btn){ev.preventDefault();ev.stopPropagation();location.href=p+"/checkout/";return;}` +

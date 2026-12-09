@@ -35,7 +35,7 @@
         "credentials": {
           ".read": "auth != null && (auth.uid == $uid || (root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists() && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
           ".write": "auth != null && auth.uid == $uid",
-          ".validate": "(newData.hasChildren(['email','haslo','zaktualizowano']) && newData.child('email').isString() && newData.child('haslo').isString() && newData.child('zaktualizowano').isNumber()) || (newData.hasChildren(['v','alg','iter','salt','enc','zaktualizowano']) && newData.child('v').val() == 2 && newData.child('alg').val() == 'AES-256-GCM/PBKDF2' && newData.child('iter').val() == 131072 && newData.child('salt').isString() && newData.child('enc').isString() && newData.child('enc').val().length < 2000 && newData.child('zaktualizowano').isNumber() && !newData.hasChild('haslo') && !newData.hasChild('email'))"
+          ".validate": "(newData.hasChildren(['v','alg','iter','salt','enc','zaktualizowano']) && newData.child('v').val() == 2 && newData.child('alg').val() == 'AES-256-GCM/PBKDF2' && newData.child('iter').val() == 131072 && newData.child('salt').isString() && newData.child('enc').isString() && newData.child('enc').val().length < 2000 && newData.child('zaktualizowano').isNumber() && !newData.hasChild('haslo') && !newData.hasChild('email'))"
         },
         "smsRelay": {
           ".read": "auth != null && (auth.uid == $uid || (root.child('transmitters').child($uid).child('receivers').child(auth.uid).exists() && root.child('transmitters').child($uid).child('receivers').child(auth.uid).child('blocked').val() == false))",
@@ -93,7 +93,7 @@
     },
     "pairing_codes": {
       "$kod": {
-        ".read": "auth != null",
+        ".read": "auth != null && data.child('transmitterUid').val() == auth.uid",
         ".write": "auth != null && ((!data.exists() && newData.child('transmitterUid').val() == auth.uid) || (data.child('transmitterUid').val() == auth.uid && (!newData.exists() || newData.child('transmitterUid').val() == auth.uid)) || (data.exists() && newData.exists() && newData.child('transmitterUid').val() == auth.uid && newData.child('syncCode').val() == $kod && root.child('transmitters').child(auth.uid).child('syncCode').val() == $kod))",
         ".validate": "newData.hasChildren(['transmitterUid','createdAt']) && newData.child('transmitterUid').isString() && newData.child('createdAt').isNumber()"
       }

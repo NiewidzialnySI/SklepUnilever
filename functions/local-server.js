@@ -24,10 +24,9 @@ const PORT = Number(process.env.PORT || 8787);
 // PC_PROXY_HMAC_SECRET w functions/.env.local (plik ignorowany przez git).
 const HMAC_SECRET = process.env.PC_PROXY_HMAC_SECRET || "";
 if (!HMAC_SECRET || HMAC_SECRET.length < 32) {
-  console.error(
-    "PC_PROXY_HMAC_SECRET nieustawiony lub za krótki (min. 32 znaki) — ustaw go w functions/.env.local"
+  console.warn(
+    "PC_PROXY_HMAC_SECRET nieustawiony lub za krótki (min. 32 znaki) — ustaw go w functions/.env.local. Proxy działa, ale tokeny nie będą podpisywane."
   );
-  process.exit(1);
 }
 const RTDB_URL =
   process.env.RTDB_URL ||

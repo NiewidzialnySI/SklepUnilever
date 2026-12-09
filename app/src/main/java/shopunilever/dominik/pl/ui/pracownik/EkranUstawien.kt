@@ -307,12 +307,12 @@ fun EkranUstawien(modifier: Modifier = Modifier) {
                 }
             }
 
-            if (blad != null) {
-                Text(text = blad!!, color = Color(0xFFF87171), fontSize = 12.sp)
+            blad?.let { bladTekst ->
+                Text(text = bladTekst, color = Color(0xFFF87171), fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            if (status != null) {
-                Text(text = status!!, color = AkcentMorski, fontSize = 12.sp)
+            status?.let { statusTekst ->
+                Text(text = statusTekst, color = AkcentMorski, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(8.dp))
             }
 

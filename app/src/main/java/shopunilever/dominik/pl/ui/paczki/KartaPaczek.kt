@@ -327,9 +327,10 @@ private fun WierszPaczki(
     var dialogTelefon by remember { mutableStateOf<String?>(null) }
     val telefon = przesylka.telefonKuriera?.filter { it.isDigit() || it == '+' }?.takeIf { it.length >= 9 }
 
-    if (dialogTelefon != null) {
+    val numerDialogu = dialogTelefon
+    if (numerDialogu != null) {
         DialogNumeruKuriera(
-            numer = dialogTelefon!!,
+            numer = numerDialogu,
             onZamknij = { dialogTelefon = null }
         )
     }

@@ -24,5 +24,6 @@ local.properties
 build_*.log
 commit_msg.txt
 sklep_screen*.png
+*_screen*.png
 .firebase/
 database.rules.pre-audit-*.json
