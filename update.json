@@ -1,7 +1,7 @@
 {
-  "versionCode": 36,
-  "versionName": "1.0.35",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.35/SklepUnilever-1.0.35-sideload.apk",
-  "changelog": "1.0.35: naprawione parowanie rodziny (kod QR z expiresAt - brak Permission denied po skanie), kod SMS szyfrowany kluczem z kodu parowania, dane logowania nadal szyfrowane AES-256-GCM.",
-  "sha256": "59af5952f9e3b9dae71561fb095d59e347c61806a808bd788d4c9bce3b5f5813"
+  "versionCode": 37,
+  "versionName": "1.0.36",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.36/SklepUnilever-1.0.36-sideload.apk",
+  "changelog": "1.0.36: stare powiadomienia prosb same znikaja po akceptacji/odrzuceniu (stabilny identyfikator + anulowanie); parowanie rodziny i szyfrowany relay SMS z 1.0.35 bez zmian.",
+  "sha256": "693c05f7ce1da1b3c0c3f0c634c6b9b2e1fe6926da2cedf0cdf28abb7220252e"
 }

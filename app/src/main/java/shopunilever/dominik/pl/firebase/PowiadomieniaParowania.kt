@@ -15,6 +15,33 @@ object PowiadomieniaParowania {
     private const val KANAL = "parowanie_prosby"
     private const val ID_BAZA = 7100
 
+    /**
+     * Stabilny identyfikator powiadomienia dla klucza prośby
+     * (`pair:{id}` / `login-{id}` / kotwica push). Wąski zakres 0..255 powodował
+     * kolizje i wiszące duplikaty — hashCode rozciągamy na większą przestrzeń,
+     * zachowując dodatni zakres obok ID_BAZA.
+     */
+    private fun idPowiadomienia(klucz: String): Int =
+        ID_BAZA + (klucz.hashCode().mod(60_000))
+
+    /** Anuluje powiadomienie wskazanej prośby (pair/login) — po akceptacji/odrzuceniu/usunięciu. */
+    fun anulujProsbe(context: Context, klucz: String) {
+        if (klucz.isBlank()) return
+        runCatching {
+            NotificationManagerCompat.from(context.applicationContext)
+                .cancel(idPowiadomienia(klucz))
+        }
+    }
+
+    /**
+     * Czyści powiadomienia wskazanych próśb (np. przy usuwaniu danych).
+     * Celowo nie używa `cancelAll()` — nie kasujemy powiadomień usługi w tle
+     * ani aktualizacji aplikacji.
+     */
+    fun wyczyscProsby(context: Context, klucze: Collection<String>) {
+        klucze.forEach { klucz -> anulujProsbe(context, klucz) }
+    }
+
     /** FCM: zapis tokenu w RTDB (nadajnik pod transmitters/$uid, odbiorca pod receiver_sessions/$uid). */
     suspend fun zapiszToken(context: Context, token: String) {
         if (token.isBlank()) return
@@ -60,7 +87,10 @@ object PowiadomieniaParowania {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(ID_BAZA + ((kotwica.ifBlank { tytul }).hashCode() and 0xFF), n) }
+        runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(idPowiadomienia(kotwica.ifBlank { tytul }), n)
+        }
     }
 
     fun upewnijKanal(context: Context) {
@@ -100,7 +130,7 @@ object PowiadomieniaParowania {
             .build()
         runCatching {
             NotificationManagerCompat.from(context)
-                .notify(ID_BAZA + (prosbaId.hashCode() and 0xFF), notyfikacja)
+                .notify(idPowiadomienia(prosbaId), notyfikacja)
         }
     }
 

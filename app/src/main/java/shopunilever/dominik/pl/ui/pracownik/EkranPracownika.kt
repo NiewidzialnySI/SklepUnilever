@@ -131,7 +131,8 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
                 )
             }
         }
-        juzPowiadomione.removeAll { klucz ->
+        // Prośba zniknęła z pending (akceptacja/odrzucenie/usunięcie) — usuń też jej powiadomienie.
+        val doUsuniecia = juzPowiadomione.filter { klucz ->
             when {
                 klucz.startsWith("pair:") ->
                     prosby.none { it.status == "pending" && "pair:${it.id}" == klucz }
@@ -139,6 +140,12 @@ fun EkranPracownika(modifier: Modifier = Modifier) {
                     prosbyLogowania.none { it.status == "pending" && "login:${it.id}" == klucz }
                 else -> false
             }
+        }
+        doUsuniecia.forEach { klucz ->
+            val idProsby = klucz.substringAfter(':')
+            val kluczPowiadomienia = if (klucz.startsWith("login:")) "login-$idProsby" else idProsby
+            PowiadomieniaParowania.anulujProsbe(kontekst, kluczPowiadomienia)
+            juzPowiadomione.remove(klucz)
         }
     }
 
