@@ -1,7 +1,28 @@
 "use strict";
 
 const crypto = require("crypto");
-const cookie = require("cookie");
+// cookie v2: parse->parseCookie (ta sama sygnatura), a serialize zastąpiono
+// stringifyCookie o INNEJ sygnaturze (obiekt {name:value, ...opts}) — nie nadaje
+// się jako zamiennik 1:1. Dlatego adapter: parse z v2 + własny serialize
+// o starej sygnaturze (name, value, options) -> nagłówek Set-Cookie.
+const cookieNative = require("cookie");
+function serializeCookieOld(name, value, options) {
+  const opts = options || {};
+  let str = `${name}=${encodeURIComponent(String(value))}`;
+  if (opts.path) str += `; Path=${opts.path}`;
+  if (typeof opts.maxAge === "number") str += `; Max-Age=${Math.floor(opts.maxAge)}`;
+  if (opts.httpOnly) str += "; HttpOnly";
+  if (opts.secure) str += "; Secure";
+  if (opts.sameSite) {
+    const ss = String(opts.sameSite);
+    str += `; SameSite=${ss.charAt(0).toUpperCase()}${ss.slice(1).toLowerCase()}`;
+  }
+  return str;
+}
+const cookie = {
+  parse: cookieNative.parseCookie,
+  serialize: serializeCookieOld
+};
 const admin = require("firebase-admin");
 const { onRequest } = require("firebase-functions/v2/https");
 const { setGlobalOptions } = require("firebase-functions/v2");
