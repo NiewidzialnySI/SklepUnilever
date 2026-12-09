@@ -50,6 +50,14 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <receiver
+            android:name=".firebase.OdbiornikAkcjiProsb"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="shopunilever.dominik.pl.AKCJA_AKCEPTUJ_PROSBE" />
+                <action android:name="shopunilever.dominik.pl.AKCJA_ODRZUC_PROSBE" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

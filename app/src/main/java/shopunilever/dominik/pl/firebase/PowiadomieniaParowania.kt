@@ -3,13 +3,20 @@ package shopunilever.dominik.pl.firebase
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import shopunilever.dominik.pl.MainActivity
 import shopunilever.dominik.pl.R
+import shopunilever.dominik.pl.dane.PreferencjeParowania
+import shopunilever.dominik.pl.firebase.StaleFirebase
 
 object PowiadomieniaParowania {
     private const val KANAL = "parowanie_prosby"
@@ -23,6 +30,53 @@ object PowiadomieniaParowania {
      */
     private fun idPowiadomienia(klucz: String): Int =
         ID_BAZA + (klucz.hashCode().mod(60_000))
+
+    /** Akcje przycisków powiadomień — obsługuje [OdbiornikAkcjiProsb]. */
+    const val AKCJA_AKCEPTUJ = "shopunilever.dominik.pl.AKCJA_AKCEPTUJ_PROSBE"
+    const val AKCJA_ODRZUC = "shopunilever.dominik.pl.AKCJA_ODRZUC_PROSBE"
+    const val EXTRA_TYP = "typ_prosby"
+    const val EXTRA_ID = "id_prosby"
+    const val EXTRA_KLUCZ = "klucz_pow"
+
+    private fun pendingAkcji(context: Context, akcja: String, typ: String, idProsby: String, klucz: String): PendingIntent {
+        val intent = Intent(context, OdbiornikAkcjiProsb::class.java).apply {
+            this.action = akcja
+            putExtra(EXTRA_TYP, typ)
+            putExtra(EXTRA_ID, idProsby)
+            putExtra(EXTRA_KLUCZ, klucz)
+        }
+        val kod = (akcja + typ + idProsby).hashCode()
+        return PendingIntent.getBroadcast(
+            context,
+            kod,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun dodajAkcjeDecyzji(
+        builder: NotificationCompat.Builder,
+        context: Context,
+        typ: String,
+        idProsby: String,
+        klucz: String
+    ): NotificationCompat.Builder {
+        builder.addAction(
+            NotificationCompat.Action.Builder(
+                R.drawable.ic_notification,
+                "Akceptuj",
+                pendingAkcji(context, AKCJA_AKCEPTUJ, typ, idProsby, klucz)
+            ).build()
+        )
+        builder.addAction(
+            NotificationCompat.Action.Builder(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Odrzuć",
+                pendingAkcji(context, AKCJA_ODRZUC, typ, idProsby, klucz)
+            ).build()
+        )
+        return builder
+    }
 
     /** Anuluje powiadomienie wskazanej prośby (pair/login) — po akceptacji/odrzuceniu/usunięciu. */
     fun anulujProsbe(context: Context, klucz: String) {
@@ -78,7 +132,7 @@ object PowiadomieniaParowania {
             putExtra("otworz_urzadzenia", true)
         }
         val pending = PendingIntent.getActivity(context, (kotwica.ifBlank { tytul }).hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, KANAL)
+        val builder = NotificationCompat.Builder(context, KANAL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(tytul.ifBlank { "Sklep Unilever" })
             .setContentText(tresc)
@@ -86,7 +140,12 @@ object PowiadomieniaParowania {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pending)
-            .build()
+        // FCM: przyciski decyzji tylko gdy znamy ID prośby (kotwica). Typ z tytułu push.
+        if (kotwica.isNotBlank()) {
+            val typProsby = if (tytul.contains("logowanie", ignoreCase = true)) "login" else "pair"
+            dodajAkcjeDecyzji(builder, context, typProsby, kotwica, kotwica)
+        }
+        val n = builder.build()
         runCatching {
             NotificationManagerCompat.from(context)
                 .notify(idPowiadomienia(kotwica.ifBlank { tytul }), n)
@@ -119,7 +178,9 @@ object PowiadomieniaParowania {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notyfikacja = NotificationCompat.Builder(context, KANAL)
+        val typProsby = if (prosbaId.startsWith("login-")) "login" else "pair"
+        val idProsby = if (typProsby == "login") prosbaId.removePrefix("login-") else prosbaId
+        val builder = NotificationCompat.Builder(context, KANAL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(nazwaUrzadzenia)
             .setContentText("Czeka na akceptację")
@@ -127,7 +188,8 @@ object PowiadomieniaParowania {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setAutoCancel(true)
             .setContentIntent(pending)
-            .build()
+        dodajAkcjeDecyzji(builder, context, typProsby, idProsby, prosbaId)
+        val notyfikacja = builder.build()
         runCatching {
             NotificationManagerCompat.from(context)
                 .notify(idPowiadomienia(prosbaId), notyfikacja)
@@ -137,5 +199,50 @@ object PowiadomieniaParowania {
     @Deprecated("Użyj pokazCichePrzypomnienie", ReplaceWith("pokazCichePrzypomnienie(context, nazwaUrzadzenia, prosbaId)"))
     fun pokazanowaProsbe(context: Context, nazwaUrzadzenia: String, prosbaId: String) {
         pokazCichePrzypomnienie(context, nazwaUrzadzenia, prosbaId)
+    }
+}
+
+/**
+ * Przyciski Akceptuj/Odrzuć na powiadomieniach próśb. Działa bez otwierania aplikacji:
+ * anuluje powiadomienie i — tylko gdy prośba nadal jest `pending` — wykonuje tę samą
+ * decyzję RTDB co przyciski w zakładce Urządzenia. Reguły RTDB nadal wymagają
+ * zalogowanego właściciela (`auth.uid == transmitterUid`).
+ */
+class OdbiornikAkcjiProsb : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val app = context.applicationContext
+        val typ = intent?.getStringExtra(PowiadomieniaParowania.EXTRA_TYP).orEmpty()
+        val idProsby = intent?.getStringExtra(PowiadomieniaParowania.EXTRA_ID).orEmpty()
+        val klucz = intent?.getStringExtra(PowiadomieniaParowania.EXTRA_KLUCZ).orEmpty()
+        if (klucz.isNotBlank()) PowiadomieniaParowania.anulujProsbe(app, klucz)
+        if ((typ != "pair" && typ != "login") || idProsby.isBlank()) return
+        val akceptuj = intent?.action == PowiadomieniaParowania.AKCJA_AKCEPTUJ
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val uid = PreferencjeParowania.uid(app)
+                if (uid.isBlank()) return@launch
+                val nazwaWezla = if (typ == "pair") "accessRequests" else "loginRequests"
+                val snap = FirebaseSklepik.baza(app).reference
+                    .child(StaleFirebase.Sciezki.TRANSMITTERS)
+                    .child(uid)
+                    .child(nazwaWezla)
+                    .child(idProsby)
+                    .get()
+                    .await()
+                if (!snap.exists() || snap.child("status").getValue(String::class.java) != "pending") return@launch
+                if (typ == "pair") {
+                    if (akceptuj) SerwisParowania.zatwierdzProsbe(app, idProsby)
+                    else SerwisParowania.odrzucProsbe(app, idProsby)
+                } else {
+                    if (akceptuj) SerwisParowania.zatwierdzLogowanie(app, idProsby)
+                    else SerwisParowania.odrzucLogowanie(app, idProsby)
+                }
+            } catch (_: Exception) {
+                // Cicho: powiadomienie już usunięte, zakładka Urządzenia pokazuje bieżący stan.
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 }
