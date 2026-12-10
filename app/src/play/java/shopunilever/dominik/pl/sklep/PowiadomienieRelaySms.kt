@@ -124,11 +124,13 @@ object PowiadomienieRelaySms {
 }
 
 /**
- * Przyciski powiadomienia relay SMS. Działa bez otwierania aplikacji.
- * „Przekaż” publikuje oczekujący kod WYŁĄCZNIE, gdy wpis nadal istnieje,
- * nie wygasł i nadawca nadal ma aktywnych odbiorców (fail-closed).
- * „Nie przekazuj” tylko kasuje wpis lokalny. W obu przypadkach powiadomienie
- * jest anulowane, a kod (jeśli przekazany) znika z preferencji.
+ * Przyciski powiadomienia relay SMS (ścieżka ręczna — zamknięta kłódka).
+ * Działa bez otwierania aplikacji. „Przekaż” publikuje oczekujący kod
+ * WYŁĄCZNIE, gdy wpis nadal istnieje, nie wygasł i nadawca nadal ma
+ * aktywnych odbiorców (fail-closed). „Nie przekazuj” tylko kasuje wpis
+ * lokalny. W obu przypadkach powiadomienie jest anulowane, a kod (jeśli
+ * przekazany) znika z preferencji. Otwarta (zielona) kłódka jest obsługiwana
+ * automatycznie w listenerze — to powiadomienie wtedy nie powstaje.
  */
 class OdbiornikDecyzjiRelaySms : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {

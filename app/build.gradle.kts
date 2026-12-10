@@ -19,8 +19,8 @@ android {
         minSdk = 26
         // 36 = wymog Play (2026). 34 bylby odrzucony, 37 powodowal problemy na urzadzeniach.
         targetSdk = 36
-        versionCode = 42
-        versionName = "1.0.41"
+        versionCode = 43
+        versionName = "1.0.42"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

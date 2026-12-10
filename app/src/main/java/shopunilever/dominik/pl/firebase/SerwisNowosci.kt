@@ -73,10 +73,25 @@ object SerwisNowosci {
 
     private const val SCHEMA_VERSION = 1
 
+    /**
+     * UID węzła snapshotu Nowości.
+     *
+     * Rodzina/znajomi najpierw: sparowane urządzenie odbiorcy ma w prefs
+     * UID pracownika (`PreferencjeOdbiorcy.uidNadajnika`). Wcześniejsza
+     * kolejność (własne UID nadajnika pierwsze) powodowała, że po pierwszym
+     * uruchomieniu rodziny anonimowe logowanie zapisywało jej własne UID
+     * jako „nadajnika” i listener czytał pusty węzeł własnego konta →
+     * ekran pokazywał „Brak produktów” mimo poprawnego snapshotu pracownika.
+     */
     fun uidNadajnika(context: Context): String =
-        PreferencjeParowania.uid(context).ifBlank {
-            PreferencjeOdbiorcy.uidNadajnika(context)
+        PreferencjeOdbiorcy.uidNadajnika(context).ifBlank {
+            PreferencjeParowania.uid(context)
         }
+
+    /** Czy urządzenie jest sparowaną rodziną (ma UID pracownika w prefs odbiorcy). */
+    fun czySparowanaRodzina(context: Context): Boolean =
+        PreferencjeOdbiorcy.uidNadajnika(context).isNotBlank() ||
+            PreferencjeOdbiorcy.czyZatwierdzony(context)
 
     private fun poprawnyHost(
         adres: String,
@@ -428,7 +443,11 @@ object SerwisNowosci {
                 return@callbackFlow
             }
             uid = uidPobrany
-            PreferencjeParowania.zapiszUidNadajnika(appContext, uid)
+            // Nie zapisuj własnego UID jako „nadajnika” na sparowanej rodzinie:
+            // nadpisałoby to wybór UID pracownika powyżej i wrócił pusty węzeł.
+            if (!czySparowanaRodzina(appContext)) {
+                PreferencjeParowania.zapiszUidNadajnika(appContext, uid)
+            }
         }
 
         val cache = PreferencjeNowosci.odczytaj(

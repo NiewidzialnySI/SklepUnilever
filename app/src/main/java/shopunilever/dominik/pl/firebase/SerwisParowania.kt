@@ -571,18 +571,35 @@ object SerwisParowania {
     }
 
     /**
-     * Czy nadajnik ma co najmniej jednego sparowanego, niezablokowanego
-     * odbiorcę (relay ma sens tylko wtedy). Fail-closed: błąd odczytu =
-     * false, żeby proces budzony każdym SMS-em nie pisał do RTDB bez celu.
-     * Używane przez manifestowy odbiornik relay SMS.
+     * Klasyfikacja odbiorców dla relay kodu SMS (Play Notification Listener):
+     * - [TrybRelaySms.AUTO] — ≥1 niezablokowany odbiorca z otwartą kłódką
+     *   (`autoLogowanie=true`, zielona) → publikuj automatycznie, bez pytania.
+     * - [TrybRelaySms.RECZNY] — są aktywni odbiorcy, ale żaden z otwartą kłódką
+     *   (wszystkie zamknięte) → powiadomienie i decyzja pracownika.
+     * - [TrybRelaySms.BRAK] — brak niezablokowanych odbiorców → nie publikuj.
+     * Czysta logika jest w [trybRelaySmsZListy] (testowalna na JVM).
      */
-    suspend fun czyMaAktywnychOdbiorcow(context: Context): Boolean {
-        if (!PreferencjeParowania.czyAktywne(context)) return false
+    enum class TrybRelaySms { AUTO, RECZNY, BRAK }
+
+    /** Czysta klasyfikacja: pary (zablokowany, autoLogowanie) → tryb relay. */
+    fun trybRelaySmsZListy(odbiorcy: List<Pair<Boolean, Boolean>>): TrybRelaySms {
+        val aktywni = odbiorcy.filter { !it.first }
+        if (aktywni.isEmpty()) return TrybRelaySms.BRAK
+        return if (aktywni.any { it.second }) TrybRelaySms.AUTO else TrybRelaySms.RECZNY
+    }
+
+    /**
+     * Tryb relay SMS na podstawie żywych odbiorców z RTDB.
+     * Fail-closed: błąd odczytu/sesji = [TrybRelaySms.BRAK], żeby proces
+     * budzony każdym SMS-em nie pisał do RTDB bez celu.
+     */
+    suspend fun trybRelaySms(context: Context): TrybRelaySms {
+        if (!PreferencjeParowania.czyAktywne(context)) return TrybRelaySms.BRAK
         // Reguły RTDB wymagają auth.uid == uid nadajnika. Po restarcie procesu
         // (listener/odbiornik w tle) bieżąca sesja może być innym użytkownikiem
         // — najpierw naprawiamy sesję, dopiero potem czytamy receivers.
         // Wcześniej odczyt padał po cichu i kod był odrzucany mimo sparowania.
-        val uid = upewnijSesjeNadajnika(context) ?: return false
+        val uid = upewnijSesjeNadajnika(context) ?: return TrybRelaySms.BRAK
         return runCatching {
             val snap = FirebaseSklepik.baza(context).reference
                 .child(StaleFirebase.Sciezki.TRANSMITTERS)
@@ -590,11 +607,22 @@ object SerwisParowania {
                 .child("receivers")
                 .get()
                 .await()
-            snap.children.any { dziecko ->
-                dziecko.child("blocked").getValue(Boolean::class.java) != true
-            }
-        }.getOrDefault(false)
+            trybRelaySmsZListy(
+                snap.children.map { dziecko ->
+                    (dziecko.child("blocked").getValue(Boolean::class.java) == true) to
+                        (dziecko.child("autoLogowanie").getValue(Boolean::class.java) ?: true)
+                }
+            )
+        }.getOrDefault(TrybRelaySms.BRAK)
     }
+
+    /**
+     * Czy nadajnik ma co najmniej jednego sparowanego, niezablokowanego
+     * odbiorcę (relay ma sens tylko wtedy). Fail-closed: błąd odczytu =
+     * false. Używane przez manifestowy odbiornik relay SMS (sideload).
+     */
+    suspend fun czyMaAktywnychOdbiorcow(context: Context): Boolean =
+        trybRelaySms(context) != TrybRelaySms.BRAK
 
     /** Usuwa stary kod z relay — przed nowym logowaniem / startem nasłuchu. */
     suspend fun wyczyscKodSms(context: Context) {

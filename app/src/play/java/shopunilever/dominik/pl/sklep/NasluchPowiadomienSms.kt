@@ -10,8 +10,13 @@ import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import shopunilever.dominik.pl.dane.PreferencjeParowania
 import shopunilever.dominik.pl.dane.PreferencjeRelaySms
+import shopunilever.dominik.pl.firebase.SerwisParowania
 import java.util.UUID
 
 /**
@@ -25,8 +30,10 @@ import java.util.UUID
  * - reaguje wyłącznie na pakiety aplikacji Wiadomości i nadawcę sklepu,
  * - wyodrębnia WYŁĄCZNIE kod ([NasluchSms.wyciagnijKod]); treść SMS-a nigdy
  *   nie jest logowana ani wysyłana,
- * - kod trafia tylko do lokalnych szyfrowanych preferencji; publikacja do
- *   RTDB dopiero po kliknięciu pracownika ([PowiadomienieRelaySms]),
+ * - kod trafia najpierw do lokalnych szyfrowanych preferencji; publikacja do
+ *   RTDB zależy od kłódki odbiorcy (`autoLogowanie`):
+ *   - zielona (auto) → publikacja automatyczna bez powiadomienia,
+ *   - zamknięta → powiadomienie i decyzja pracownika ([PowiadomienieRelaySms]),
  * - dedup po czasie powiadomienia; odrzuca wpisy starsze niż 5 minut.
  */
 class NasluchPowiadomienSms : NotificationListenerService() {
@@ -54,8 +61,11 @@ class NasluchPowiadomienSms : NotificationListenerService() {
 
         // Zapis lokalny SYNCHRONICZNIE i BEZ sieci: jedyna bramka to aktywne
         // parowanie. Wcześniej odczyt odbiorców z RTDB przed zapisem potrafił
-        // po cichu odrzucić kod przy nieaktualnej sesji Auth — bramka
-        // odbiorców jest dopiero przy publikacji po kliknięciu pracownika.
+        // po cichu odrzucić kod przy nieaktualnej sesji Auth. Klasyfikacja
+        // odbiorców (kłódka) jest dopiero po zapisie lokalnym:
+        // - zielona kłódka (AUTO) → publikacja od razu, bez powiadomienia,
+        // - zamknięta kłódka (RECZNY) → powiadomienie decyzji pracownika,
+        // - brak odbiorców (BRAK) → tylko log, bez publikacji.
         try {
             if (!PreferencjeParowania.czyAktywne(this)) return
             val biezacy = PreferencjeRelaySms.pobierz(this)
@@ -65,10 +75,39 @@ class NasluchPowiadomienSms : NotificationListenerService() {
             // Pracownik logujący się lokalnie w WebView dostaje kod od razu
             // (BusSms) — nie musi przepisywać go z SMS-a ręcznie.
             BusSms.emituj(wynik.kod, czas)
-            PowiadomienieRelaySms.pokazDecyzje(this, idWpisu)
-            Log.i(TAG, "Wykryto kod SMS z powiadomienia — oczekuje na decyzję pracownika")
+            Log.i(TAG, "Wykryto kod SMS z powiadomienia")
         } catch (e: Exception) {
             Log.w(TAG, "Wykrywanie kodu SMS z powiadomienia nieudane: ${e.javaClass.simpleName}")
+            return
+        }
+        val idWpisuFinal = PreferencjeRelaySms.idBiezacy(this)
+        if (idWpisuFinal.isBlank()) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                when (SerwisParowania.trybRelaySms(applicationContext)) {
+                    SerwisParowania.TrybRelaySms.AUTO -> {
+                        val oczekujacy = PreferencjeRelaySms.pobierz(applicationContext)
+                        if (oczekujacy != null && oczekujacy.third == idWpisuFinal) {
+                            SerwisParowania.publikujKodSms(
+                                applicationContext,
+                                oczekujacy.first,
+                                oczekujacy.second
+                            )
+                            PreferencjeRelaySms.wyczyscJesliId(applicationContext, idWpisuFinal)
+                            Log.i(TAG, "Przekazano kod SMS automatycznie (otwarta kłódka)")
+                        }
+                    }
+                    SerwisParowania.TrybRelaySms.RECZNY -> {
+                        PowiadomienieRelaySms.pokazDecyzje(applicationContext, idWpisuFinal)
+                        Log.i(TAG, "Kod SMS oczekuje na decyzję pracownika (zamknięta kłódka)")
+                    }
+                    SerwisParowania.TrybRelaySms.BRAK -> {
+                        Log.i(TAG, "Brak aktywnych odbiorców — nie przekazano kodu SMS")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Klasyfikacja odbiorców relay SMS nieudana: ${e.javaClass.simpleName}")
+            }
         }
     }
 

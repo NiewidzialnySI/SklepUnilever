@@ -110,6 +110,42 @@ class KodSmsRelayTest {
         assertEquals("482915", NasluchSms.wyciagnijKod("Twoj kod to 482915"))
     }
 
+    /**
+     * Kłódka odbiorcy (autoLogowanie) steruje relayem SMS w Play:
+     * zielona (auto=true) → automatyczna publikacja bez pytania pracownika;
+     * wszystkie zamknięte → ręczna decyzja; brak/zablokowani → brak publikacji.
+     * Para: (zablokowany, autoLogowanie).
+     */
+    @Test
+    fun trybRelaySms_wgKlodkiOdbiorcy() {
+        assertEquals(
+            SerwisParowania.TrybRelaySms.BRAK,
+            SerwisParowania.trybRelaySmsZListy(emptyList())
+        )
+        assertEquals(
+            SerwisParowania.TrybRelaySms.BRAK,
+            SerwisParowania.trybRelaySmsZListy(listOf(true to true))
+        )
+        assertEquals(
+            SerwisParowania.TrybRelaySms.AUTO,
+            SerwisParowania.trybRelaySmsZListy(listOf(false to true))
+        )
+        assertEquals(
+            SerwisParowania.TrybRelaySms.RECZNY,
+            SerwisParowania.trybRelaySmsZListy(listOf(false to false))
+        )
+        // Mieszanka: jeden z otwartą kłódką wystarczy do AUTO.
+        assertEquals(
+            SerwisParowania.TrybRelaySms.AUTO,
+            SerwisParowania.trybRelaySmsZListy(listOf(false to false, false to true))
+        )
+        // Zablokowany z otwartą kłódką nie liczy się.
+        assertEquals(
+            SerwisParowania.TrybRelaySms.RECZNY,
+            SerwisParowania.trybRelaySmsZListy(listOf(true to true, false to false))
+        )
+    }
+
     @Test
     fun wyciagnijKod_rozneFormatytresciSms() {
         assertEquals("482915", NasluchSms.wyciagnijKod("KOD: 482915"))
