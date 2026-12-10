@@ -538,26 +538,58 @@ object SerwisParowania {
         kodSms: String,
         otrzymanoMs: Long = System.currentTimeMillis()
     ) {
-        val uid = PreferencjeParowania.uid(context).ifBlank { return }
+        // Reguła RTDB wymaga auth.uid == uid nadajnika. Po restarcie procesu
+        // (odbiornik manifestowy, FGS) anonimowa sesja może być nieaktualna —
+        // najpierw naprawiamy sesję do zapisanego UID, inaczej zapis pada
+        // na PERMISSION_DENIED i kod nigdy nie trafia do rodziny.
+        val uidSesji = upewnijSesjeNadajnika(context) ?: return
         if (!PreferencjeParowania.czyAktywne(context)) return
         val sync = PreferencjeParowania.kod(context)
         if (sync.isBlank()) return
-        val enc = SzyfrowanieHasla.szyfrujTekst(kodSms, sync, "smsRelay:$uid")
-        FirebaseSklepik.baza(context).reference
+        val enc = SzyfrowanieHasla.szyfrujTekst(kodSms, sync, "smsRelay:$uidSesji")
+        val ref = FirebaseSklepik.baza(context).reference
             .child(StaleFirebase.Sciezki.TRANSMITTERS)
-            .child(uid)
+            .child(uidSesji)
             .child("smsRelay")
-            .setValue(
-                mapOf(
-                    "v" to 2,
-                    "alg" to enc.alg,
-                    "iter" to enc.iter,
-                    "salt" to enc.salt,
-                    "enc" to enc.enc,
-                    "ts" to otrzymanoMs,
-                    "syncCode" to sync
-                )
-            ).await()
+        val payload = mapOf(
+            "v" to 2,
+            "alg" to enc.alg,
+            "iter" to enc.iter,
+            "salt" to enc.salt,
+            "enc" to enc.enc,
+            "ts" to otrzymanoMs,
+            "syncCode" to sync
+        )
+        try {
+            ref.setValue(payload).await()
+        } catch (_: Exception) {
+            // Jednorazowa ponowna próba po odświeżeniu sesji (np. token
+            // wygasł w trakcie szyfrowania) — bez pętli w nieskończoność.
+            upewnijSesjeNadajnika(context)
+            ref.setValue(payload).await()
+        }
+    }
+
+    /**
+     * Czy nadajnik ma co najmniej jednego sparowanego, niezablokowanego
+     * odbiorcę (relay ma sens tylko wtedy). Fail-closed: błąd odczytu =
+     * false, żeby proces budzony każdym SMS-em nie pisał do RTDB bez celu.
+     * Używane przez manifestowy odbiornik relay SMS.
+     */
+    suspend fun czyMaAktywnychOdbiorcow(context: Context): Boolean {
+        val uid = PreferencjeParowania.uid(context).ifBlank { return false }
+        if (!PreferencjeParowania.czyAktywne(context)) return false
+        return runCatching {
+            val snap = FirebaseSklepik.baza(context).reference
+                .child(StaleFirebase.Sciezki.TRANSMITTERS)
+                .child(uid)
+                .child("receivers")
+                .get()
+                .await()
+            snap.children.any { dziecko ->
+                dziecko.child("blocked").getValue(Boolean::class.java) != true
+            }
+        }.getOrDefault(false)
     }
 
     /** Usuwa stary kod z relay — przed nowym logowaniem / startem nasłuchu. */

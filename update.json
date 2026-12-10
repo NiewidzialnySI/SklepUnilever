@@ -1,7 +1,7 @@
 {
-  "versionCode": 39,
-  "versionName": "1.0.38",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.38/SklepUnilever-1.0.38-sideload.apk",
-  "changelog": "1.0.38: rodzina/znajomi maja teraz dwie opcje logowania PC i Telefon (jak pracownik) + kafelek Nowosci; przyciski Akceptuj/Odrzuc na powiadomieniach z 1.0.37 bez zmian.",
-  "sha256": "35cb2b46c642a6446dc84498d03d8b9dd1c34ff464acf5b259c25c8648e8208f"
+  "versionCode": 40,
+  "versionName": "1.0.39",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.39/SklepUnilever-1.0.39-sideload.apk",
+  "changelog": "1.0.39: naprawione przekazywanie kodu SMS do rodziny/znajomych — manifestowy odbiornik SMS budzi aplikacje nawet po usypieniu przez system, usuniecie wyscigu czyszczenia relay, odporniejsza ekstrakcja kodu i naprawa sesji przy publikacji.",
+  "sha256": "7d8d63cf42b9bfd92e5b4427b10b28d288813a1850409f71ee3bb61d60777fef"
 }

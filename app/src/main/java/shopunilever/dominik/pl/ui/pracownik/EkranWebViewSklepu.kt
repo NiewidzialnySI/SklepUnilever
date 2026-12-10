@@ -1016,12 +1016,10 @@ private class StanLogowaniaSklepu(
         if (smsOdKiedyMs.get() == 0L) {
             smsOdKiedyMs.set(System.currentTimeMillis())
         }
-        // Pracownik: wyzeruj stary relay, żeby rodzina nie dostała poprzedniego kodu
-        if (PreferencjeParowania.czyAktywne(kontekstAplikacji)) {
-            zakresTla.launch {
-                runCatching { SerwisParowania.wyczyscKodSms(kontekstAplikacji) }
-            }
-        }
+        // Celowo NIE czyścimy relay asynchronicznie: wcześniejsze launch{}
+        // ścigało się ze świeżą publikacją i kasowało NOWY kod (to była jedna
+        // z przyczyn niedochodzenia SMS do rodziny). Nowy kod sam nadpisze
+        // relay, a odbiorca odrzuca stare wpisy po polu ts > jego kliknięcie.
         oczekujeSms = true
         etap = EtapLogowania.SMS
         status = when {

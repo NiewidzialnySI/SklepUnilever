@@ -1,7 +1,10 @@
 package shopunilever.dominik.pl.firebase
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import shopunilever.dominik.pl.sklep.NasluchSms
 import org.junit.Test
 
 /**
@@ -80,5 +83,26 @@ class KodSmsRelayTest {
         assertTrue(sprobujOdszyfrowac(kodParowania, aad) == kodSms)
         assertTrue(sprobujOdszyfrowac("ZZZZZZZZ", aad) == null)
         assertTrue(sprobujOdszyfrowac(kodParowania, "smsRelay:inny-uid") == null)
+    }
+
+    /**
+     * Ekstrakcja kodu z treści SMS sklepu (odporność po 1.0.39): klasyczny
+     * format `KOD: 123456`, wariant bez dwukropka/z myślnikiem oraz fallback
+     * „Twój kod to 123456”. Wiadomości bez kodu i zbyt krótkie liczby muszą
+     * zwracać null — inaczej relay mógłby opublikować śmieci.
+     */
+    @Test
+    fun wyciagnijKod_rozneFormatytresciSms() {
+        assertEquals("482915", NasluchSms.wyciagnijKod("KOD: 482915"))
+        assertEquals("482915", NasluchSms.wyciagnijKod("kod:482915"))
+        assertEquals("482915", NasluchSms.wyciagnijKod("KOD 482915"))
+        assertEquals("482915", NasluchSms.wyciagnijKod("KOD-482915"))
+        assertEquals(
+            "482915",
+            NasluchSms.wyciagnijKod("Twoj kod do logowania to 482915. Wazny 5 minut.")
+        )
+        assertNull(NasluchSms.wyciagnijKod("Twoje zamowienie jest gotowe do odbioru"))
+        assertNull(NasluchSms.wyciagnijKod("KOD: 12"))
+        assertNull(NasluchSms.wyciagnijKod(""))
     }
 }

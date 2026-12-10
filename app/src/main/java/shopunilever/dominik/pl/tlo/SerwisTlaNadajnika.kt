@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,28 +73,35 @@ class SerwisTlaNadajnika : Service() {
 
         ustawDziala(true)
 
-        zakres.launch {
-            runCatching { SerwisParowania.upewnijSesjeNadajnika(this@SerwisTlaNadajnika) }
-        }
-
         if (nasluchSms?.czyAktywny != true) {
             nasluchSms?.stop()
-            // Od „teraz” — bez lookbacku, żeby nie republikać starego kodu z inboxu
-            val od = System.currentTimeMillis()
+            // Sekwencyjnie: najpierw sesja Auth = UID nadajnika, dopiero potem
+            // nasłuch. Wcześniej czyszczenie relay było asynchroniczne i mogło
+            // wykonać się PO świeżej publikacji (wyścig kasujący nowy kod) —
+            // dlatego relay NIE jest tu czyszczony: nowy kod sam go nadpisze,
+            // a rodzina i tak odrzuca stare wpisy po polu ts.
             BusSms.wyczysc()
             zakres.launch {
-                runCatching { SerwisParowania.wyczyscKodSms(applicationContext) }
-            }
-            nasluchSms = NasluchSms(
-                kontekst = applicationContext,
-                odKiedyMs = od,
-                trybTla = true,
-                onKod = { kod, otrzymanoMs -> naKodSms(kod, otrzymanoMs) }
-            ).also { it.start() }
-            if (nasluchSms?.czyAktywny == true) {
-                Log.i(TAG, "Nasłuch SMS w tle uruchomiony")
-            } else {
-                Log.w(TAG, "Nasłuch SMS w tle nieaktywny")
+                // Stop w międzyczasie (zakres anulowany w onDestroy) przerywa
+                // tę korutynę — nasłuch nie wstaje po zatrzymaniu usługi.
+                runCatching { SerwisParowania.upewnijSesjeNadajnika(this@SerwisTlaNadajnika) }
+                ensureActive()
+                // Lookback 5 min: SMS, który przyszedł zanim FGS zdążył się
+                // zarejestrować (np. po zabiciu procesu przez Realme), nie
+                // przepada — publikujemy go teraz. Rodzina odrzuci go, jeśli
+                // jest starszy niż jej kliknięcie „Zaloguj” (ts <= odKiedy).
+                val od = System.currentTimeMillis() - LOOKBACK_MS
+                nasluchSms = NasluchSms(
+                    kontekst = applicationContext,
+                    odKiedyMs = od,
+                    trybTla = true,
+                    onKod = { kod, otrzymanoMs -> naKodSms(kod, otrzymanoMs) }
+                ).also { it.start() }
+                if (nasluchSms?.czyAktywny == true) {
+                    Log.i(TAG, "Nasłuch SMS w tle uruchomiony")
+                } else {
+                    Log.w(TAG, "Nasłuch SMS w tle nieaktywny")
+                }
             }
         }
 
@@ -170,6 +178,8 @@ class SerwisTlaNadajnika : Service() {
         private const val TAG = "SerwisTlaNadajnika"
         private const val KANAL = "parowanie_tlo"
         private const val ID_NOTYFIKACJI = 7201
+        /** Lookback skrzynki przy starcie FGS (zgodny z oknem ważności relay po stronie rodziny). */
+        private const val LOOKBACK_MS = 5 * 60_000L
         private const val AKCJA_STOP = "shopunilever.STOP_TLO_NADAJNIKA"
 
         /** PERF-06: obserwowalny stan FGS — ekran sklepu przełącza źródło kodu w locie. */

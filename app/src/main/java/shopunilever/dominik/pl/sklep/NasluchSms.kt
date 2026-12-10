@@ -244,7 +244,16 @@ class NasluchSms(
 
         /** Realme inbox: address=MarketUL, body=`KOD: 123456`. */
         private val WZORZEC_KODU_SKLEPU =
-            Regex("""(?i)\bKOD:\s*(\d{4,8})\b""")
+            Regex("""(?i)\bKOD:?[\s\-]*(\d{4,8})\b""")
+
+        /**
+         * Fallback dla wariantów treści od nadawcy sklepu (np. „Twój kod do
+         * logowania to 123456”): samotna grupa 4–8 cyfr w krótkiej wiadomości
+         * ze słowem „kod”. Używany WYŁĄCZNIE po odrzuceniu głównego wzorca,
+         * więc cudze SMS-y z liczbami nie są mylone z kodem sklepu.
+         */
+        private val WZORZEC_KOD_FALLBACK =
+            Regex("""(?i)\bkod\b[^\d]{0,40}?(\d{4,8})\b""")
 
         fun czyMozeOdbierac(context: Context): Boolean =
             BuildConfig.FEATURE_SMS_INBOX &&
@@ -274,8 +283,55 @@ class NasluchSms(
         }
 
         fun wyciagnijKod(tresc: String): String? {
-            val m = WZORZEC_KODU_SKLEPU.find(tresc.trim()) ?: return null
-            return m.groupValues.getOrNull(1)
+            val t = tresc.trim()
+            WZORZEC_KODU_SKLEPU.find(t)?.groupValues?.getOrNull(1)?.let { return it }
+            // Warianty typu „Kod: 123456” / „Twój kod to 123456” — tylko od
+            // nadawcy sklepu (wywołujący sprawdza czyNadawcaSklepu), więc
+            // ryzyko pomyłki z cudzą liczbą jest minimalne.
+            if (t.length <= 300) {
+                WZORZEC_KOD_FALLBACK.find(t)?.groupValues?.getOrNull(1)?.let { return it }
+            }
+            return null
+        }
+
+        /**
+         * Jednorazowy skan skrzynki (lookback) — najnowszy kod sklepu nie
+         * starszy niż [odKiedyMs]. Zwraca parę (kod, dataSms) albo null.
+         * Używany przez manifestowy odbiornik relay oraz przy starcie FGS,
+         * gdy SMS przyszedł zanim usługa zdążyła się zarejestrować.
+         * Wymaga READ_SMS; bez uprawnienia zwraca null (cicho).
+         */
+        fun najnowszyKodSklepuOd(context: Context, odKiedyMs: Long): Pair<String, Long>? {
+            if (!czyMozeCzytacSkrzynke(context)) return null
+            return try {
+                val uri = Uri.parse("content://sms/inbox")
+                context.contentResolver.query(
+                    uri,
+                    arrayOf("address", "body", "date"),
+                    "date >= ?",
+                    arrayOf(odKiedyMs.toString()),
+                    "date DESC"
+                )?.use { c ->
+                    val iAddr = c.getColumnIndex("address")
+                    val iBody = c.getColumnIndex("body")
+                    val iDate = c.getColumnIndex("date")
+                    if (iBody < 0) return null
+                    var odczytane = 0
+                    var wynik: Pair<String, Long>? = null
+                    while (c.moveToNext() && odczytane < 12 && wynik == null) {
+                        odczytane++
+                        val nadawca = if (iAddr >= 0) c.getString(iAddr).orEmpty() else ""
+                        if (!czyNadawcaSklepu(nadawca)) continue
+                        val body = c.getString(iBody).orEmpty()
+                        val data = if (iDate >= 0) c.getLong(iDate) else System.currentTimeMillis()
+                        if (data < odKiedyMs) continue
+                        wyciagnijKod(body)?.let { wynik = it to data }
+                    }
+                    wynik
+                }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 }
