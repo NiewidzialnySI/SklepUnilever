@@ -1,7 +1,7 @@
 {
-  "versionCode": 42,
-  "versionName": "1.0.41",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.41/SklepUnilever-1.0.41-sideload.apk",
-  "changelog": "1.0.41: naprawiony relay SMS w wersji Play — listener powiadomien z poprawnym exported=true, parsowanie MessagingStyle i pakietu domyslnej aplikacji SMS, zapis lokalny bez sieci oraz naprawa sesji przed odczytem odbiorcow.",
-  "sha256": "64bd1eaafff49abce499fd95c73d8d3cdc0a7025a51ddde41758c77b190038ad"
+  "versionCode": 43,
+  "versionName": "1.0.42",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.42/SklepUnilever-1.0.42-sideload.apk",
+  "changelog": "1.0.42: zielona klodka odbiorcy = automatyczny relay kodu SMS bez pytania; zamknieta klodka = powiadomienie i decyzja pracownika. Naprawione Nowosci u rodziny (wybor UID pracownika przed wlasnym).",
+  "sha256": "0096d34e0f87522e597001bf0b0a0cf683ee8f6b3c76a4e7aeeaeb57be5f15cd"
 }
