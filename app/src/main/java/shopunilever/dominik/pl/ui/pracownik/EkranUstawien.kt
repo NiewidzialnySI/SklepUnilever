@@ -69,6 +69,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import android.widget.Toast
+import shopunilever.dominik.pl.BuildConfig
+import shopunilever.dominik.pl.sklep.DostepPowiadomienHelper
 import shopunilever.dominik.pl.dane.PreferencjeKonta
 import shopunilever.dominik.pl.dane.PreferencjeParowania
 import shopunilever.dominik.pl.firebase.LogWejsciaUrzadzenia
@@ -101,6 +104,11 @@ fun EkranUstawien(modifier: Modifier = Modifier) {
     var blad by remember { mutableStateOf<String?>(null) }
     var logi by remember { mutableStateOf<List<LogWejsciaUrzadzenia>>(emptyList()) }
     var emailZapisany by remember { mutableStateOf(PreferencjeKonta.email(kontekst)) }
+    // Play relay SMS: stan dostępu do powiadomień (odświeżany przy wejściu w ekran)
+    var dostepPowiadomienWlaczony by remember { mutableStateOf(DostepPowiadomienHelper.czyWlaczony(kontekst)) }
+    LaunchedEffect(Unit) {
+        dostepPowiadomienWlaczony = DostepPowiadomienHelper.czyWlaczony(kontekst)
+    }
     val emailZmieniony = email.trim() != emailZapisany
     val parowanieAktywne = remember { PreferencjeParowania.czyAktywne(kontekst) }
     val formatCzasu = remember {
@@ -427,6 +435,38 @@ fun EkranUstawien(modifier: Modifier = Modifier) {
                                 fontSize = 12.sp
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        if (BuildConfig.FEATURE_NOTIFICATION_SMS_RELAY) {
+            item(key = "relay-sms") {
+                Spacer(modifier = Modifier.height(16.dp))
+                SzkloKarta {
+                    Text("Kod SMS do rodziny", color = TekstGlowny, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        if (dostepPowiadomienWlaczony) {
+                            "Włączony. Gdy przyjdzie SMS ze sklepu, kod poczeka na Twoją decyzję w powiadomieniu — nic nie jest wysyłane automatycznie."
+                        } else {
+                            "Wyłączony. Włącz dostęp do powiadomień aplikacji Wiadomości, aby kod ze sklepu był wykrywany także przy zamkniętej aplikacji i zablokowanym telefonie. Kod trafi do rodziny dopiero po dotknięciu „Przekaż”."
+                        },
+                        color = TekstDrugi,
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(onClick = {
+                        if (!DostepPowiadomienHelper.otworzUstawienia(kontekst)) {
+                            Toast.makeText(kontekst, "Otwórz ustawienia dostępu do powiadomień ręcznie", Toast.LENGTH_SHORT).show()
+                        }
+                        dostepPowiadomienWlaczony = DostepPowiadomienHelper.czyWlaczony(kontekst)
+                    }) {
+                        Text(
+                            if (dostepPowiadomienWlaczony) "Zmień w ustawieniach systemowych" else "Włącz dostęp do powiadomień",
+                            color = AkcentNeon,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

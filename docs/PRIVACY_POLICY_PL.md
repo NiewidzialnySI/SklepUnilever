@@ -6,7 +6,7 @@
 **Administrator:** Dominik Czerwiński  
 **Kontakt:** przez stronę aplikacji / GitHub NiewidzialnySI  
 **[UZUPEŁNIJ przed produkcją: jawny adres e-mail administratora — nie ma go w repo i nie wolno go zgadywać.]**  
-**Ostatnia aktualizacja:** 2026-12-09
+**Ostatnia aktualizacja:** 2026-12-10
 
 ## 1. Zakres
 
@@ -19,7 +19,7 @@ Przetwarzamy wyłącznie dane potrzebne do działania aplikacji (**cel: funkcjon
 | Dane | Cel i zakres | Podstawa |
 |---|---|---|
 | E-mail służbowy i hasło do sklepu | Logowanie do sklepu Magento. Dane są przechowywane na urządzeniu w chronionych (szyfrowanych) preferencjach. Przy parowaniu na urządzenie rodziny trafia wyłącznie zaszyfrowany pakiet (AES-256-GCM), nigdy hasło jawnie. | Wykonanie usługi na żądanie użytkownika |
-| Kod SMS logowania | Weryfikacja logowania w sklepie. Play: ręcznie / SMS User Consent. Sideload: po zgodzie odczyt kodu; krótkotrwały kod może trafić do sparowanego urządzenia rodziny wyłącznie w celu dokończenia logowania. | Zgoda / wykonanie usługi |
+| Kod SMS logowania | Weryfikacja logowania w sklepie. Play: ręcznie / SMS User Consent, albo — po włączeniu przez pracownika dostępu do powiadomień aplikacji Wiadomości — wykryty lokalnie i przekazany do sparowanego urządzenia rodziny WYŁĄCZNIE po kliknięciu pracownika (tylko jako zaszyfrowany pakiet AES-256-GCM). Sideload: po zgodzie odczyt kodu; krótkotrwały kod może trafić do sparowanego urządzenia rodziny wyłącznie w celu dokończenia logowania. | Zgoda / wykonanie usługi |
 | Anonimowy UID Firebase i identyfikatory parowania | Anonimowe konto Firebase Auth oraz dane techniczne parowania (kod parowania, statusy próśb, nazwy urządzeń podawane przez użytkownika) — połączenie telefonu pracownika z urządzeniem rodziny / sesją PC. | Wykonanie usługi |
 | Token FCM | Identyfikator urządzenia wyłącznie do powiadomień o prośbach o dostęp/logowanie. Zapis w RTDB pod kontem użytkownika (`transmitters/$uid/fcmToken`, odbiorca: `receiver_sessions/$uid/fcmToken`), dostęp tylko dla właściciela. | Wykonanie usługi |
 | Dane koszyka zapisane przez użytkownika | Pozycje koszyka eksportowane ze sklepu w WebView zapisywane lokalnie (`sklep_koszyki`). Finalizacja zakupów/płatności w Magento / u operatora płatności — aplikacja nie przechowuje danych kart. | Wykonanie usługi |
@@ -39,7 +39,7 @@ Dane trafiają wyłącznie do podmiotów potrzebnych do działania aplikacji:
 
 ## 4. Uprawnienia i SMS
 
-- **Wariant Google Play:** brak uprawnień `READ_SMS`, `RECEIVE_SMS`, `REQUEST_INSTALL_PACKAGES`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` i `FOREGROUND_SERVICE_SPECIAL_USE`. Kod logowania: ręcznie albo jednorazowa zgoda użytkownika (SMS User Consent). Powiadomienia wymagają `POST_NOTIFICATIONS`.
+- **Wariant Google Play:** brak uprawnień `READ_SMS`, `RECEIVE_SMS`, `REQUEST_INSTALL_PACKAGES`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` i `FOREGROUND_SERVICE_SPECIAL_USE`. Kod logowania: ręcznie, jednorazowa zgoda użytkownika (SMS User Consent) albo — po osobnym włączeniu przez pracownika dostępu do powiadomień aplikacji Wiadomości w ustawieniach systemowych — wykrycie lokalnie i przekazanie wyłącznie po jego decyzji osobnym przyciskiem (bez automatycznej wysyłki). Powiadomienia wymagają `POST_NOTIFICATIONS`.
 - **Wariant sideload (APK poza Play):** po udzieleniu zgody aplikacja może odczytywać kod logowania z SMS, instalować aktualizacje pobrane w aplikacji, działać w tle oraz korzystać z przyspieszonego budzenia urządzenia. Bez zgód sklep działa w trybie ograniczonym: kod ręcznie, bez relay do rodziny.
 
 ## 5. Przechowywanie i bezpieczeństwo

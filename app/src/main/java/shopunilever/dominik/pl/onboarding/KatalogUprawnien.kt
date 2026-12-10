@@ -18,7 +18,10 @@ enum class RodzajProsby {
     INSTALACJA_APK,
 
     /** Ustawienia: wyłączenie optymalizacji baterii. */
-    BATERIA
+    BATERIA,
+
+    /** Ustawienia systemowe: dostęp do powiadomień (Notification Listener, Play relay SMS). */
+    DOSTEP_POWIADOMIEN
 }
 
 /**
@@ -61,6 +64,20 @@ object KatalogUprawnien {
             )
         }
         add(pozycjaPowiadomienia(opisRodziny = false))
+        if (BuildConfig.FEATURE_NOTIFICATION_SMS_RELAY) {
+            // Play: bez READ_SMS — pracownik włącza dostęp do powiadomień
+            // aplikacji Wiadomości; kod trafia do rodziny dopiero po jego zgodzie.
+            add(
+                PozycjaUprawnienia(
+                    id = "dostep_powiadomien_sms",
+                    tytul = "Dostęp do powiadomień",
+                    opis = "Pozwala wykryć kod logowania z powiadomienia aplikacji Wiadomości także przy zamkniętej aplikacji i zablokowanym telefonie. Kod nie jest wysyłany do rodziny, dopóki nie dotkniesz „Przekaż”. Możesz pominąć — kod wpiszesz wtedy ręcznie.",
+                    ikona = Icons.Rounded.Sms,
+                    rodzaj = RodzajProsby.DOSTEP_POWIADOMIEN,
+                    wymagane = false
+                )
+            )
+        }
         if (BuildConfig.FEATURE_SIDELOAD_UPDATE) {
             add(pozycjaAktualizacji())
             // Audyt Play: prośba o wyłączenie optymalizacji baterii WYŁĄCZNIE w sideload

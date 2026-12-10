@@ -65,6 +65,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import shopunilever.dominik.pl.sklep.DostepPowiadomienHelper
 import shopunilever.dominik.pl.onboarding.KatalogUprawnien
 import shopunilever.dominik.pl.onboarding.PozycjaUprawnienia
 import shopunilever.dominik.pl.onboarding.RodzajProsby
@@ -103,6 +104,7 @@ fun EkranUprawnien(
             }
         }
         RodzajProsby.INSTALACJA_APK -> AktualizacjaAplikacji.czyMoznaInstalowac(kontekst)
+        RodzajProsby.DOSTEP_POWIADOMIEN -> DostepPowiadomienHelper.czyWlaczony(kontekst)
         RodzajProsby.BATERIA -> {
             val pm = kontekst.getSystemService(PowerManager::class.java)
             pm?.isIgnoringBatteryOptimizations(kontekst.packageName) == true
@@ -163,6 +165,11 @@ fun EkranUprawnien(
                     kontekst.startActivity(AktualizacjaAplikacji.intentUstawienNieznaneZrodla(kontekst))
                 }.onFailure {
                     Toast.makeText(kontekst, "Nie udało się otworzyć ustawień instalacji", Toast.LENGTH_SHORT).show()
+                }
+            }
+            RodzajProsby.DOSTEP_POWIADOMIEN -> {
+                if (!DostepPowiadomienHelper.otworzUstawienia(kontekst)) {
+                    Toast.makeText(kontekst, "Otwórz ustawienia dostępu do powiadomień ręcznie", Toast.LENGTH_SHORT).show()
                 }
             }
             RodzajProsby.BATERIA -> {

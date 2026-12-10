@@ -17,7 +17,7 @@
 <body>
   <h1>Polityka prywatności — Sklep Unilever (aplikacja mobilna)</h1>
   <p class="meta">Administrator: Dominik Czerwiński · Kontakt: przez stronę aplikacji / GitHub NiewidzialnySI<br />
-  Ostatnia aktualizacja: 2026-12-09</p>
+  Ostatnia aktualizacja: 2026-12-10</p>
 
   <h2>1. Zakres</h2>
   <p>Aplikacja ułatwia dostęp do sklepu pracowniczego (konto firmowe). Pobrać może każdy; korzystanie z funkcji sklepu wymaga zalogowania do sklepu firmowego danymi podanymi przez użytkownika. Aplikacja nie jest oficjalnym produktem pracodawcy.</p>
@@ -28,7 +28,7 @@
     <thead><tr><th>Dane</th><th>Cel</th></tr></thead>
     <tbody>
       <tr><td>E-mail służbowy i hasło do sklepu</td><td>Logowanie do sklepu Magento. Dane są przechowywane na urządzeniu w chronionych (szyfrowanych) preferencjach. Przy parowaniu na urządzenie rodziny trafia wyłącznie zaszyfrowany pakiet (AES-256-GCM), nigdy hasło w postaci jawnej.</td></tr>
-      <tr><td>Kod SMS logowania</td><td>Weryfikacja logowania w sklepie. W wariancie Google Play kod jest wpisywany ręcznie albo przekazywany jednorazową zgodą użytkownika; w wariancie APK poza Play (sideload) aplikacja może — po udzieleniu zgody — odczytać kod z wiadomości. W sideload krótkotrwały kod może zostać przekazany sparowanemu urządzeniu rodziny wyłącznie w celu dokończenia logowania.</td></tr>
+      <tr><td>Kod SMS logowania</td><td>Weryfikacja logowania w sklepie. W wariancie Google Play kod jest wpisywany ręcznie albo przekazywany jednorazową zgodą użytkownika; po włączeniu przez pracownika dostępu do powiadomień aplikacji Wiadomości kod może zostać wykryty lokalnie i przekazany sparowanemu urządzeniu rodziny wyłącznie po jego osobnym kliknięciu (tylko jako zaszyfrowany pakiet). W wariancie APK poza Play (sideload) aplikacja może — po udzieleniu zgody — odczytać kod z wiadomości; krótkotrwały kod może zostać przekazany sparowanemu urządzeniu rodziny wyłącznie w celu dokończenia logowania.</td></tr>
       <tr><td>Anonimowy identyfikator Firebase (UID) oraz identyfikatory parowania</td><td>Anonimowe konto Firebase Auth użytkownika oraz dane techniczne parowania urządzeń (kod parowania, statusy próśb o dostęp/logowanie, nazwy urządzeń podawane przez użytkownika). Służą połączeniu telefonu pracownika z urządzeniem rodziny oraz sesji logowania na PC.</td></tr>
       <tr><td>Token powiadomień FCM</td><td>Identyfikator urządzenia używany wyłącznie do wysyłania powiadomień o nowych prośbach o dostęp/logowanie. Jest zapisywany w Firebase Realtime Database pod kontem użytkownika (nadajnik: <code>transmitters/$uid/fcmToken</code>; odbiorca: <code>receiver_sessions/$uid/fcmToken</code>) i dostępny tylko właścicielowi konta.</td></tr>
       <tr><td>Dane koszyka zapisane przez użytkownika</td><td>Pozycje koszyka eksportowane ze sklepu w WebView są zapisywane lokalnie na urządzeniu (preferencje <code>sklep_koszyki</code>), aby użytkownik mógł do nich wrócić. Finalizacja zakupów i płatności odbywa się w sklepie Magento / u operatora płatności — aplikacja nie przechowuje danych kart.</td></tr>
@@ -50,7 +50,7 @@
 
   <h2>4. Uprawnienia i SMS</h2>
   <ul>
-    <li><strong>Wariant Google Play:</strong> brak uprawnień <code>READ_SMS</code>, <code>RECEIVE_SMS</code>, <code>REQUEST_INSTALL_PACKAGES</code>, <code>REQUEST_IGNORE_BATTERY_OPTIMIZATIONS</code> i <code>FOREGROUND_SERVICE_SPECIAL_USE</code>. Kod logowania jest wpisywany ręcznie albo przekazywany jednorazową zgodą użytkownika (SMS User Consent). Powiadomienia wymagają uprawnienia <code>POST_NOTIFICATIONS</code>.</li>
+    <li><strong>Wariant Google Play:</strong> brak uprawnień <code>READ_SMS</code>, <code>RECEIVE_SMS</code>, <code>REQUEST_INSTALL_PACKAGES</code>, <code>REQUEST_IGNORE_BATTERY_OPTIMIZATIONS</code> i <code>FOREGROUND_SERVICE_SPECIAL_USE</code>. Kod logowania jest wpisywany ręcznie albo przekazywany jednorazową zgodą użytkownika (SMS User Consent). Po osobnym włączeniu przez pracownika dostępu do powiadomień aplikacji Wiadomości w ustawieniach systemowych aplikacja wykrywa kod lokalnie i przekazuje go wyłącznie po jego kliknięciu przyciskiem decyzji. Powiadomienia wymagają uprawnienia <code>POST_NOTIFICATIONS</code>.</li>
     <li><strong>Wariant sideload (APK poza Play):</strong> po udzieleniu zgody aplikacja może odczytywać kod logowania z SMS, instalować aktualizacje pobrane w aplikacji, działać w tle oraz korzystać z przyspieszonego budzenia urządzenia. Bez tych zgód sklep nadal działa w trybie ograniczonym: kod wpisuje się ręcznie, a przekazywanie kodu urządzeniom rodziny jest niedostępne.</li>
   </ul>
 

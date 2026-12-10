@@ -551,7 +551,7 @@ object SerwisParowania {
             .child(StaleFirebase.Sciezki.TRANSMITTERS)
             .child(uidSesji)
             .child("smsRelay")
-        val payload = mapOf(
+        val payload = mapOf<String, Any>(
             "v" to 2,
             "alg" to enc.alg,
             "iter" to enc.iter,

@@ -19,8 +19,8 @@ android {
         minSdk = 26
         // 36 = wymog Play (2026). 34 bylby odrzucony, 37 powodowal problemy na urzadzeniach.
         targetSdk = 36
-        versionCode = 40
-        versionName = "1.0.39"
+        versionCode = 41
+        versionName = "1.0.40"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -105,6 +105,7 @@ android {
             buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
             buildConfigField("boolean", "FEATURE_SMS_INBOX", "true")
             buildConfigField("boolean", "FEATURE_SIDELOAD_UPDATE", "true")
+            buildConfigField("boolean", "FEATURE_NOTIFICATION_SMS_RELAY", "false")
             if (sideloadKeystore.isFile) {
                 signingConfig = signingConfigs.getByName("sideloadUpload")
             }
@@ -114,6 +115,10 @@ android {
             buildConfigField("boolean", "PLAY_DISTRIBUTION", "true")
             buildConfigField("boolean", "FEATURE_SMS_INBOX", "false")
             buildConfigField("boolean", "FEATURE_SIDELOAD_UPDATE", "false")
+            // Play: relay kodu SMS wykrywany z powiadomien aplikacji Wiadomosci
+            // (NotificationListenerService) — bez READ_SMS/RECEIVE_SMS. Publikacja
+            // do RTDB następuje WYŁĄCZNIE po kliknięciu pracownika.
+            buildConfigField("boolean", "FEATURE_NOTIFICATION_SMS_RELAY", "true")
             if (playKeystore.isFile && playStorePassword.isNotEmpty()) {
                 signingConfig = signingConfigs.getByName("playUpload")
             }

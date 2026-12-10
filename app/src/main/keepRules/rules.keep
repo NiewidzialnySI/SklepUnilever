@@ -11,6 +11,9 @@
 #   public *;
 #}# FCM service (reflection) + JS bridge WebView.
 -keep class shopunilever.dominik.pl.firebase.SerwisFcmParowania { *; }
+# Play relay SMS: NotificationListenerService + odbiornik decyzji (system tworzy refleksyjnie)
+-keep class shopunilever.dominik.pl.sklep.NasluchPowiadomienSms { <init>(); }
+-keep class shopunilever.dominik.pl.sklep.OdbiornikDecyzjiRelaySms { <init>(); }
 -keep class * extends com.google.firebase.messaging.FirebaseMessagingService { *; }
 -keepattributes Signature
 -dontwarn org.conscrypt.**

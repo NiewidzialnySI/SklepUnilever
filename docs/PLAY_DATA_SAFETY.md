@@ -10,7 +10,7 @@ Uzupełnij w Play Console → App content → Data safety. Trzymaj zgodność z 
 |---|---|---|---|---|
 | Dane osobowe — e-mail | Email konta Magento | Tak (na urządzeniu / sesja) | Tak → Magento | Funkcjonalność aplikacji |
 | Dane osobowe — hasło | Hasło Magento | Tak (lokalnie, chronione) | Tak → Magento (logowanie) | Funkcjonalność |
-| Wiadomości — SMS / MMS | Kod OTP (Play: Consent / ręcznie; sideload: skrzynka) | Tak (tylko kod) | Opcjonalnie → Firebase (rodzina, sideload) | Funkcjonalność |
+| Wiadomości — SMS / MMS | Kod OTP (Play: Consent / ręcznie / po włączeniu dostępu do powiadomień i kliknięciu pracownika; sideload: skrzynka) | Tak (tylko kod) | Tak, wyłącznie jako ciphertext AES-256-GCM → Firebase (rodzina), tylko po decyzji pracownika | Funkcjonalność |
 | Identyfikatory urządzenia / inne | Firebase Auth UID, ID parowania | Tak | Tak → Firebase | Funkcjonalność |
 | Aktywność w aplikacji | Status logowania PC / parowania | Tak | Tak → Firebase | Funkcjonalność |
 

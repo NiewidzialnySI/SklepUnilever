@@ -91,6 +91,24 @@ class KodSmsRelayTest {
      * „Twój kod to 123456”. Wiadomości bez kodu i zbyt krótkie liczby muszą
      * zwracać null — inaczej relay mógłby opublikować śmieci.
      */
+    /**
+     * Bramki Play relay z powiadomień (Notification Listener): kod jest
+     * akceptowany tylko od nadawcy sklepu. Lista pakietów aplikacji
+     * Wiadomości żyje w klasie Play-only (`NasluchPowiadomienSms`), więc
+     * tu testujemy wyłącznie wspólne helpery main: nadawcę i ekstrakcję.
+     */
+    @Test
+    fun bramkaNadawcy_playRelayOdrzucaObcych() {
+        assertTrue(NasluchSms.czyNadawcaSklepu("MarketUL"))
+        assertTrue(NasluchSms.czyNadawcaSklepu("marketul"))
+        assertFalse(NasluchSms.czyNadawcaSklepu("TwojBank"))
+        assertFalse(NasluchSms.czyNadawcaSklepu(""))
+        assertFalse(NasluchSms.czyNadawcaSklepu("+48123456789"))
+        // Treść powiadomienia od MarketUL z kodem:
+        assertEquals("482915", NasluchSms.wyciagnijKod("MarketUL: KOD: 482915"))
+        assertEquals("482915", NasluchSms.wyciagnijKod("Twoj kod to 482915"))
+    }
+
     @Test
     fun wyciagnijKod_rozneFormatytresciSms() {
         assertEquals("482915", NasluchSms.wyciagnijKod("KOD: 482915"))
