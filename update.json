@@ -1,7 +1,7 @@
 {
-  "versionCode": 41,
-  "versionName": "1.0.40",
-  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.40/SklepUnilever-1.0.40-sideload.apk",
-  "changelog": "1.0.40: wersja Play wykrywa kod SMS z powiadomienia aplikacji Wiadomosci (bez uprawnien READ_SMS) i przekazuje go do rodziny dopiero po kliknieciu pracownika; sideload bez zmian automatycznego relay.",
-  "sha256": "f554f2efda2d0efb0f5d449e8ce4ba270fe8318a8a75bd2e954b1c12d603b6fa"
+  "versionCode": 42,
+  "versionName": "1.0.41",
+  "apkUrl": "https://github.com/NiewidzialnySI/SklepUnilever/releases/download/v1.0.41/SklepUnilever-1.0.41-sideload.apk",
+  "changelog": "1.0.41: naprawiony relay SMS w wersji Play — listener powiadomien z poprawnym exported=true, parsowanie MessagingStyle i pakietu domyslnej aplikacji SMS, zapis lokalny bez sieci oraz naprawa sesji przed odczytem odbiorcow.",
+  "sha256": "64bd1eaafff49abce499fd95c73d8d3cdc0a7025a51ddde41758c77b190038ad"
 }

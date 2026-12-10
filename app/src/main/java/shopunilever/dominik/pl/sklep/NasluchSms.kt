@@ -282,6 +282,10 @@ class NasluchSms(
                 a.contains("MarketUL", ignoreCase = true)
         }
 
+        /** Czy treść zawiera MOCNY format `KOD: ######` (główny wzorzec sklepu). */
+        fun czyMocnyFormatKodu(tresc: String): Boolean =
+            WZORZEC_KODU_SKLEPU.containsMatchIn(tresc.trim())
+
         fun wyciagnijKod(tresc: String): String? {
             val t = tresc.trim()
             WZORZEC_KODU_SKLEPU.find(t)?.groupValues?.getOrNull(1)?.let { return it }

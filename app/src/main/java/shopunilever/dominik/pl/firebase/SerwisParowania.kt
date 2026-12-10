@@ -577,8 +577,12 @@ object SerwisParowania {
      * Używane przez manifestowy odbiornik relay SMS.
      */
     suspend fun czyMaAktywnychOdbiorcow(context: Context): Boolean {
-        val uid = PreferencjeParowania.uid(context).ifBlank { return false }
         if (!PreferencjeParowania.czyAktywne(context)) return false
+        // Reguły RTDB wymagają auth.uid == uid nadajnika. Po restarcie procesu
+        // (listener/odbiornik w tle) bieżąca sesja może być innym użytkownikiem
+        // — najpierw naprawiamy sesję, dopiero potem czytamy receivers.
+        // Wcześniej odczyt padał po cichu i kod był odrzucany mimo sparowania.
+        val uid = upewnijSesjeNadajnika(context) ?: return false
         return runCatching {
             val snap = FirebaseSklepik.baza(context).reference
                 .child(StaleFirebase.Sciezki.TRANSMITTERS)

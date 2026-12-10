@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import shopunilever.dominik.pl.sklep.KodZPowiadomienia
 import shopunilever.dominik.pl.sklep.NasluchSms
 import org.junit.Test
 
@@ -122,5 +123,69 @@ class KodSmsRelayTest {
         assertNull(NasluchSms.wyciagnijKod("Twoje zamowienie jest gotowe do odbioru"))
         assertNull(NasluchSms.wyciagnijKod("KOD: 12"))
         assertNull(NasluchSms.wyciagnijKod(""))
+    }
+
+    /**
+     * Parser powiadomień (MessagingStyle, ColorOS/Realme): treść jest w
+     * wiadomościach, nadawca w tytule konwersacji. Sama liczba od obcego
+     * nadawcy (bez mocnego formatu KOD:) musi być odrzucana.
+     */
+    @Test
+    fun parserPowiadomien_messagingStyleINadawcaSklepu() {
+        // Klasyczny SMS MarketUL w MessagingStyle: tytuł = nadawca, treść w wiadomości.
+        val a = KodZPowiadomienia.wybierz(
+            tytul = "MarketUL",
+            wiadomosci = listOf("MarketUL" to "KOD: 482915"),
+            bigText = "",
+            linie = emptyList(),
+            tekst = "1 nowa wiadomość"
+        )
+        assertEquals("482915", a?.kod)
+        assertTrue(a?.czyOdSklepu == true)
+
+        // Fallback „Twój kod to …” akceptowany tylko od nadawcy sklepu.
+        val b = KodZPowiadomienia.wybierz(
+            tytul = "MarketUL",
+            wiadomosci = listOf("MarketUL" to "Twoj kod to 482915"),
+            bigText = "",
+            linie = emptyList(),
+            tekst = ""
+        )
+        assertEquals("482915", b?.kod)
+
+        // Obcy nadawca + słaby format (sama liczba) — odrzuć.
+        val c = KodZPowiadomienia.wybierz(
+            tytul = "TwojBank",
+            wiadomosci = listOf("TwojBank" to "Kod to 482915"),
+            bigText = "",
+            linie = emptyList(),
+            tekst = ""
+        )
+        assertNull(c?.kod)
+
+        // Mocny format KOD: akceptowany nawet bez potwierdzonego nadawcy
+        // (np. gdy tytuł konwersacji jest numerem, a nadawca w wiadomości).
+        val d = KodZPowiadomienia.wybierz(
+            tytul = "+48123456789",
+            wiadomosci = listOf("+48123456789" to "KOD: 482915"),
+            bigText = "",
+            linie = emptyList(),
+            tekst = ""
+        )
+        assertEquals("482915", d?.kod)
+        assertFalse(d?.czyOdSklepu == true)
+
+        // Najświeższa wiadomość wygrywa (MessagingStyle dokleja na koniec).
+        val e = KodZPowiadomienia.wybierz(
+            tytul = "MarketUL",
+            wiadomosci = listOf(
+                "MarketUL" to "KOD: 111111",
+                "MarketUL" to "KOD: 482915"
+            ),
+            bigText = "",
+            linie = emptyList(),
+            tekst = ""
+        )
+        assertEquals("482915", e?.kod)
     }
 }

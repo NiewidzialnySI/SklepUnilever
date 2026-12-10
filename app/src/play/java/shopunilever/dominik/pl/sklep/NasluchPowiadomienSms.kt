@@ -10,13 +10,8 @@ import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import shopunilever.dominik.pl.dane.PreferencjeParowania
 import shopunilever.dominik.pl.dane.PreferencjeRelaySms
-import shopunilever.dominik.pl.firebase.SerwisParowania
 import java.util.UUID
 
 /**
@@ -36,42 +31,44 @@ import java.util.UUID
  */
 class NasluchPowiadomienSms : NotificationListenerService() {
 
-    private val zakres = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val sbn = sbn ?: return
         if (sbn.packageName == packageName) return
-        if (!czyPakietWiadomosci(sbn.packageName)) return
 
         val extras = sbn.notification?.extras ?: return
-        val tytul = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val tresc = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        if (tresc.isBlank()) return
-        if (!NasluchSms.czyNadawcaSklepu(tytul) && !NasluchSms.czyNadawcaSklepu(tresc)) return
+        // Parsujemy PRZED bramką pakietu: powiadomienia SMS na ColorOS/Realme
+        // używają MessagingStyle (treść w EXTRA_MESSAGES, nadawca w tytule
+        // konwersacji) — samo EXTRA_TEXT często jest puste. Akceptujemy, gdy
+        // pakiet to aplikacja Wiadomości (domyślna SMS albo znany producent)
+        // LUB nadawca to sklep z kodem (parser potwierdza nadawcę).
+        val wynik = KodZPowiadomienia.parsuj(extras) ?: return
+        val czyPakiet = czyPakietWiadomosci(this, sbn.packageName)
+        // Fail-closed: wymagamy pakietu Wiadomości ALBO potwierdzonego nadawcy
+        // sklepu. Parser zwraca kod z obcego pakietu tylko przy mocnym formacie
+        // KOD: ###### lub potwierdzonym nadawcy — obie przesłanki wystarczają.
+        if (!czyPakiet && !wynik.czyOdSklepu) return
 
-        val kod = NasluchSms.wyciagnijKod(tresc) ?: return
         val czas = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
         val teraz = System.currentTimeMillis()
         if (czas > teraz || czas <= teraz - PreferencjeRelaySms.OKNO_MS) return
 
-        zakres.launch {
-            try {
-                if (!PreferencjeParowania.czyAktywne(this@NasluchPowiadomienSms)) return@launch
-                // Dedup: to samo powiadomienie (ten sam postTime) nie tworzy
-                // nowego wpisu — decyzja pracownika dotyczy starego wpisu.
-                val biezacy = PreferencjeRelaySms.pobierz(this@NasluchPowiadomienSms)
-                if (biezacy != null && biezacy.second == czas) return@launch
-                if (!SerwisParowania.czyMaAktywnychOdbiorcow(this@NasluchPowiadomienSms)) {
-                    Log.i(TAG, "Kod SMS wykryty, brak aktywnych odbiorców — bez zapisu")
-                    return@launch
-                }
-                val idWpisu = "${sbn.packageName}|${sbn.key}|$czas|${UUID.randomUUID()}"
-                PreferencjeRelaySms.zapisz(this@NasluchPowiadomienSms, kod, czas, idWpisu)
-                PowiadomienieRelaySms.pokazDecyzje(this@NasluchPowiadomienSms, idWpisu)
-                Log.i(TAG, "Wykryto kod SMS z powiadomienia — oczekuje na decyzję pracownika")
-            } catch (e: Exception) {
-                Log.w(TAG, "Wykrywanie kodu SMS z powiadomienia nieudane: ${e.javaClass.simpleName}")
-            }
+        // Zapis lokalny SYNCHRONICZNIE i BEZ sieci: jedyna bramka to aktywne
+        // parowanie. Wcześniej odczyt odbiorców z RTDB przed zapisem potrafił
+        // po cichu odrzucić kod przy nieaktualnej sesji Auth — bramka
+        // odbiorców jest dopiero przy publikacji po kliknięciu pracownika.
+        try {
+            if (!PreferencjeParowania.czyAktywne(this)) return
+            val biezacy = PreferencjeRelaySms.pobierz(this)
+            if (biezacy != null && biezacy.second == czas && biezacy.first == wynik.kod) return
+            val idWpisu = "${sbn.packageName}|${sbn.key}|$czas|${UUID.randomUUID()}"
+            PreferencjeRelaySms.zapisz(this, wynik.kod, czas, idWpisu)
+            // Pracownik logujący się lokalnie w WebView dostaje kod od razu
+            // (BusSms) — nie musi przepisywać go z SMS-a ręcznie.
+            BusSms.emituj(wynik.kod, czas)
+            PowiadomienieRelaySms.pokazDecyzje(this, idWpisu)
+            Log.i(TAG, "Wykryto kod SMS z powiadomienia — oczekuje na decyzję pracownika")
+        } catch (e: Exception) {
+            Log.w(TAG, "Wykrywanie kodu SMS z powiadomienia nieudane: ${e.javaClass.simpleName}")
         }
     }
 
@@ -85,9 +82,13 @@ class NasluchPowiadomienSms : NotificationListenerService() {
             "com.samsung.android.messaging",
             "com.oneplus.message",
             "com.coloros.mms",
+            "com.coloros.messaging",
             "com.oplus.message",
+            "com.oplus.mms",
+            "com.heytap.mms",
             "com.miui.smsextra",
-            "com.huawei.message.app"
+            "com.huawei.message.app",
+            "org.lineageos.etar"
         )
 
         /** Domyślna aplikacja SMS z urządzenia (dodatkowo do listy producentów). */
