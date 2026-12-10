@@ -93,6 +93,33 @@ object SerwisNowosci {
         PreferencjeOdbiorcy.uidNadajnika(context).isNotBlank() ||
             PreferencjeOdbiorcy.czyZatwierdzony(context)
 
+    /**
+     * Odzyskuje UID pracownika z kodu parowania, gdy prefs rodziny są puste
+     * albo zawierają własne UID (stary błąd zapisu sprzed poprawki).
+     * Bezpieczne: pairing_codes/{kod}.transmitterUid jest publiczne dla
+     * zalogowanego urządzenia, a zapis trafia wyłącznie do prefs odbiorcy.
+     */
+    suspend fun odswiezUidNadajnikaDlaRodziny(context: Context) {
+        val tx = PreferencjeOdbiorcy.uidNadajnika(context)
+        val wlasnyUid = PreferencjeOdbiorcy.uid(context)
+        if (tx.isNotBlank() && tx != wlasnyUid) return
+        val kod = PreferencjeOdbiorcy.kod(context).ifBlank { return }
+        runCatching {
+            FirebaseSklepik.zalogujAnonimowo(context)
+            val pobrany = FirebaseSklepik.baza(context).reference
+                .child(StaleFirebase.Sciezki.PAIRING_CODES)
+                .child(PreferencjeParowania.normalizuj(kod))
+                .child("transmitterUid")
+                .get()
+                .await()
+                .getValue(String::class.java)
+                .orEmpty()
+            if (pobrany.isNotBlank() && pobrany != wlasnyUid) {
+                PreferencjeOdbiorcy.ustawUidNadajnika(context, pobrany)
+            }
+        }
+    }
+
     private fun poprawnyHost(
         adres: String,
         tylkoSklep: Boolean
@@ -426,6 +453,10 @@ object SerwisNowosci {
     ): Flow<StanNowosci> = callbackFlow {
 
         val appContext = context.applicationContext
+
+        // Rodzina po złej instalacji: odzyskaj UID pracownika z kodu parowania,
+        // zanim wybierzemy węzeł/cache — inaczej nigdy nie trafimy we właściwy snapshot.
+        odswiezUidNadajnikaDlaRodziny(appContext)
 
         // Audyt: na świeżej instalacji UID bywa pusty (jeszcze niezapisany),
         // a stary kod od razu kończył flow stanem BrakDanych — ekran pokazywał

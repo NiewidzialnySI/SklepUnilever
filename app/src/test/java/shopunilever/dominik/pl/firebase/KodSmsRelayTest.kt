@@ -134,9 +134,9 @@ class KodSmsRelayTest {
             SerwisParowania.TrybRelaySms.RECZNY,
             SerwisParowania.trybRelaySmsZListy(listOf(false to false))
         )
-        // Mieszanka: jeden z otwartą kłódką wystarczy do AUTO.
+        // Mieszanka: jedna zamknięta kłódka blokuje AUTO i wymusza decyzję pracownika.
         assertEquals(
-            SerwisParowania.TrybRelaySms.AUTO,
+            SerwisParowania.TrybRelaySms.RECZNY,
             SerwisParowania.trybRelaySmsZListy(listOf(false to false, false to true))
         )
         // Zablokowany z otwartą kłódką nie liczy się.

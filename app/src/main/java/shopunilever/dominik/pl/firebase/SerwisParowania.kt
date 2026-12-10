@@ -572,10 +572,11 @@ object SerwisParowania {
 
     /**
      * Klasyfikacja odbiorców dla relay kodu SMS (Play Notification Listener):
-     * - [TrybRelaySms.AUTO] — ≥1 niezablokowany odbiorca z otwartą kłódką
-     *   (`autoLogowanie=true`, zielona) → publikuj automatycznie, bez pytania.
-     * - [TrybRelaySms.RECZNY] — są aktywni odbiorcy, ale żaden z otwartą kłódką
-     *   (wszystkie zamknięte) → powiadomienie i decyzja pracownika.
+     * - [TrybRelaySms.AUTO] — wszyscy niezablokowani odbiorcy mają otwartą
+     *   kłódkę (`autoLogowanie=true`, zielona) → publikuj automatycznie.
+     * - [TrybRelaySms.RECZNY] — co najmniej jeden aktywny odbiorca ma zamkniętą
+     *   kłódkę → powiadomienie i decyzja pracownika. Jedna zielona kłódka
+     *   nie może odblokować kodu dla odbiorcy, który wymaga potwierdzenia.
      * - [TrybRelaySms.BRAK] — brak niezablokowanych odbiorców → nie publikuj.
      * Czysta logika jest w [trybRelaySmsZListy] (testowalna na JVM).
      */
@@ -585,7 +586,7 @@ object SerwisParowania {
     fun trybRelaySmsZListy(odbiorcy: List<Pair<Boolean, Boolean>>): TrybRelaySms {
         val aktywni = odbiorcy.filter { !it.first }
         if (aktywni.isEmpty()) return TrybRelaySms.BRAK
-        return if (aktywni.any { it.second }) TrybRelaySms.AUTO else TrybRelaySms.RECZNY
+        return if (aktywni.all { it.second }) TrybRelaySms.AUTO else TrybRelaySms.RECZNY
     }
 
     /**

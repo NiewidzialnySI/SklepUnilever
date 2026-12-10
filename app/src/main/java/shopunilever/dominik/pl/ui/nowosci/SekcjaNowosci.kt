@@ -1225,7 +1225,9 @@ fun SekcjaNowosci(
     // Klucz po UID snapshotu: po sparowaniu rodziny UID pracownika zmienia się
     // z pustego/własnego na właściwy — flow musi wystartować od nowa, inaczej
     // dalej słucha pustego węzła sprzed parowania (poprawka Nowości u rodziny).
-    val kluczUid = remember(kontekst) { SerwisNowosci.uidNadajnika(kontekst) }
+    // WAŻNE: bez remember{} — remember(kontekst) trzymał pierwszy UID przez
+    // całą sesję kompozycji i restart nigdy nie następował po sparowaniu.
+    val kluczUid = SerwisNowosci.uidNadajnika(kontekst)
     LaunchedEffect(kontekst, kluczUid) {
         stan = StanNowosci.Ladowanie
         SerwisNowosci.obserwuj(kontekst).collectLatest { stan = it }
