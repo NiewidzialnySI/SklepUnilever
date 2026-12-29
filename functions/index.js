@@ -5,6 +5,7 @@ const cookie = require("cookie");
 const admin = require("firebase-admin");
 const { onRequest } = require("firebase-functions/v2/https");
 const { setGlobalOptions } = require("firebase-functions/v2");
+const { defineSecret } = require("firebase-functions/params");
 const { parseCookieHeader, toCookieHeader, applySetCookie } = require("./jar");
 const {
   PROXY_PREFIX,
@@ -26,23 +27,34 @@ const db = getDatabase();
 
 // Firebase Hosting przekazuje do Functions TYLKO cookie `__session`.
 const PROXY_COOKIE = "__session";
-// Audyt: sekret WYŁĄCZNIE ze środowiska (Firebase Secret / .env.local).
-// Usunięto fallback z hasłem w kodzie źródłowym.
-// Ustaw: firebase functions:secrets:set PC_PROXY_HMAC_SECRET (lub zmienne w konsoli).
-const HMAC_SECRET = process.env.PC_PROXY_HMAC_SECRET || "";
-if (!HMAC_SECRET || HMAC_SECRET.length < 32) {
+// Audyt: sekret WYŁĄCZNIE jako Firebase Secret (defineSecret + secrets: w onRequest).
+// Bez deklaracji defineSecret sekret NIE jest wstrzykiwany do runtime (logi pcApi:
+// "PC_PROXY_HMAC_SECRET nieustawiony" -> 500 "server" na stronie PC).
+// Ustaw: firebase functions:secrets:set PC_PROXY_HMAC_SECRET
+const pcProxyHmacSecret = defineSecret("PC_PROXY_HMAC_SECRET");
+function hmacSecret() {
+  // Leniwy odczyt: NIE wołaj przy ładowaniu modułu (deploy-time analysis rzuca:
+  // "Cannot access the value of secret ... during function deployment").
+  try {
+    return pcProxyHmacSecret.value() || process.env.PC_PROXY_HMAC_SECRET || "";
+  } catch (_) {
+    return process.env.PC_PROXY_HMAC_SECRET || "";
+  }
+}
+if (!hmacReady()) {
   console.error(
     "PC_PROXY_HMAC_SECRET nieustawiony lub za krótki (min. 32 znaki) — ustaw sekret: firebase functions:secrets:set PC_PROXY_HMAC_SECRET"
   );
 }
 
 function hmacReady() {
-  return Boolean(HMAC_SECRET && HMAC_SECRET.length >= 32);
+  const s = hmacSecret();
+  return Boolean(s && s.length >= 32);
 }
 
 function signSid(sid) {
   if (!hmacReady()) throw new Error("PC_PROXY_HMAC_SECRET nieustawiony");
-  const mac = crypto.createHmac("sha256", HMAC_SECRET).update(sid).digest("base64url");
+  const mac = crypto.createHmac("sha256", hmacSecret()).update(sid).digest("base64url");
   return `${sid}.${mac}`;
 }
 
@@ -53,7 +65,7 @@ function verifyProxyCookie(raw) {
   if (i <= 0) return null;
   const sid = raw.slice(0, i);
   const mac = raw.slice(i + 1);
-  const expect = crypto.createHmac("sha256", HMAC_SECRET).update(sid).digest("base64url");
+  const expect = crypto.createHmac("sha256", hmacSecret()).update(sid).digest("base64url");
   const a = Buffer.from(mac);
   const b = Buffer.from(expect);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
@@ -108,7 +120,7 @@ async function mergeJarSetCookies(sid, setCookies, expiresAt, sessionId) {
 
 /** POST /api/pc-session — bind decrypted Magento cookies to proxy jar */
 exports.pcApi = onRequest(
-  { cors: false, memory: "256MiB", timeoutSeconds: 30 },
+  { cors: false, memory: "256MiB", timeoutSeconds: 30, secrets: [pcProxyHmacSecret] },
   async (req, res) => {
     if (req.method === "OPTIONS") {
       res.status(204).send("");
@@ -206,7 +218,7 @@ const HOP_BY_HOP = new Set([
 
 /** GET|POST /sklep/** — reverse proxy Magento with server-side cookie jar */
 exports.pcProxy = onRequest(
-  { cors: false, memory: "512MiB", timeoutSeconds: 60 },
+  { cors: false, memory: "512MiB", timeoutSeconds: 60, secrets: [pcProxyHmacSecret] },
   async (req, res) => {
     try {
       const rawUrl = req.url || "/";
